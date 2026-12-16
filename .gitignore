@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+*.egg-info/
+# root-level only: handoffbench/data/ is a code package
+/data/
+/runs/*
+!/runs/**/
+!/runs/**/summary*.json
+.env
+kaggle.json
