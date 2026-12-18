@@ -117,6 +117,59 @@ class TestMeds:
         assert r.counts["eicu"]["meds"]["hicl_backfilled"] == 1
         assert r.counts["eicu"]["meds"]["empty_name_dropped"] == 1
 
+    def test_hicl_backfill_skipped_for_mixed_codes(self) -> None:
+        """A 'grab-bag' code (insulin, lorazepam, famotidine...) must not stamp unknown rows as insulin."""
+        raw = self._raw([
+            {"drugname": "HumaLOG", "drughiclseqno": 18084.0},
+            {"drugname": "HumaLOG", "drughiclseqno": 18084.0},
+            {"drugname": "LORazepam", "drughiclseqno": 18084.0},
+            {"drugname": "PEPCID", "drughiclseqno": 18084.0},
+            {"drugname": None, "drughiclseqno": 18084.0},
+        ])
+        r = CleaningReport()
+        out = eicu.normalise_meds(raw, r)
+        assert (out.name_source == "hicl").sum() == 0
+        assert r.counts["eicu"]["meds"]["hicl_ambiguous_dropped"] == 1
+
+    def test_hicl_backfill_allowed_when_classes_agree(self) -> None:
+        # different names, same class set -> consistent code
+        rows = [{"drugname": "potassium chloride", "drughiclseqno": 549.0}] * 9 + [
+            {"drugname": "POTASSIUM CHLORIDE CRYS ER 20 MEQ PO TBCR", "drughiclseqno": 549.0},
+            {"drugname": None, "drughiclseqno": 549.0},
+        ]
+        out = eicu.normalise_meds(self._raw(rows), CleaningReport())
+        back = out[out.name_source == "hicl"]
+        assert len(back) == 1 and back.drug_class.iloc[0] == ["potassium_supplement"]
+
+    def test_hicl_threshold_boundary(self) -> None:
+        # 9 of 10 named rows share the class set (90%) -> allowed; 8 of 10 -> refused
+        def run(n_same: int) -> int:
+            rows = [{"drugname": "Heparin", "drughiclseqno": 1.0}] * n_same + [
+                {"drugname": "ACETAMINOPHEN", "drughiclseqno": 1.0}] * (10 - n_same) + [
+                {"drugname": None, "drughiclseqno": 1.0}]
+            return int((eicu.normalise_meds(self._raw(rows), CleaningReport()).name_source == "hicl").sum())
+
+        assert run(9) == 1 and run(8) == 0
+
+    def test_stop_zero_sentinel_means_unknown_stop(self) -> None:
+        """drugstopoffset == 0 with a later start is eICU's missing value: the order stays open."""
+        r = CleaningReport()
+        out = eicu.normalise_meds(self._raw([{"drugstartoffset": 275, "drugstopoffset": 0}]), r)
+        m = MedOrder(**out.iloc[0].to_dict())
+        assert m.t_stop is None and m.is_active(5000)
+        assert r.counts["eicu"]["meds"]["stop_zero_sentinel_open"] == 1
+        assert r.counts["eicu"]["meds"].get("stop_before_start", 0) == 0
+
+    def test_stop_zero_with_start_before_admit_is_real_stop(self) -> None:
+        out = eicu.normalise_meds(self._raw([{"drugstartoffset": -300, "drugstopoffset": 0}]), CleaningReport())
+        m = MedOrder(**out.iloc[0].to_dict())
+        assert m.t_stop == 0 and m.is_active(-1) and not m.is_active(0)
+
+    def test_dose_unit_codes_decoded(self) -> None:
+        out = eicu.normalise_meds(self._raw([{"dosage": "5 3"}, {"dosage": "20 7"}, {"dosage": "5,000 5"},
+                                             {"dosage": "1 5002"}]), CleaningReport())
+        assert out.dose.tolist() == ["5 mg", "20 mEq", "5,000 units", "1"]
+
     def test_stop_before_start_never_active(self) -> None:
         raw = self._raw([{"drugstartoffset": 1562, "drugstopoffset": 95}])
         r = CleaningReport()
@@ -130,6 +183,16 @@ class TestMeds:
         out = eicu.normalise_meds(self._raw([{}]), CleaningReport())
         row = out.iloc[0]
         assert row.stay_id == "eicu:1" and row.route == "SC" and row.dose == "5,000 unit(s)" and row.kind == "order"
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [("5 3", "5 mg"), ("20 7", "20 mEq"), ("2 4", "2 g"), ("3 1", "3 mL"), ("5,000 5", "5,000 units"),
+     ("50 8", "50 mcg"), ("1 5002", "1"), ("40 mg", "40 mg"), ("5,000 unit(s)", "5,000 unit(s)"), ("PYXIS", "PYXIS"),
+     ("  ", None), (None, None), (float("nan"), None)],
+)
+def test_normalise_dosage(raw: object, expected: str | None) -> None:
+    assert eicu.normalise_dosage(raw) == expected
 
 
 class TestInfusions:

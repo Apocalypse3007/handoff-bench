@@ -107,6 +107,48 @@ def normalise_labs(raw: pd.DataFrame, lab_names: dict[str, str], delay_min: floa
     return clean_labs(staged, report, SRC)
 
 
+HICL_AGREEMENT = 0.9
+
+# eICU `dosage` is sometimes "<number> <unit code>". Codes inferred from the drugs that carry them:
+# 3 = mg (warfarin 5, aspirin 81), 7 = mEq (KCl 20), 4 = g (Mg sulfate 2), 1 = mL (3 mL nebs),
+# 5 = units (heparin 5,000, insulin), 8 = mcg (levothyroxine 50, fentanyl). Unknown codes are dropped.
+DOSAGE_UNIT_CODES = {"1": "mL", "3": "mg", "4": "g", "5": "units", "7": "mEq", "8": "mcg"}
+_DOSAGE_CODED = re.compile(r"^([\d,]*\.?\d+)\s+(\d+)$")
+
+
+def normalise_dosage(raw: object) -> str | None:
+    if raw is None or (isinstance(raw, float) and pd.isna(raw)):
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    m = _DOSAGE_CODED.match(s)
+    if not m:
+        return s
+    unit = DOSAGE_UNIT_CODES.get(m.group(2))
+    return f"{m.group(1)} {unit}" if unit else m.group(1)
+
+
+def hicl_backfill_map(raw: pd.DataFrame) -> tuple[dict[float, str], set[float]]:
+    """{hicl: most common name} for codes where >= 90% of named rows share that name's class set.
+
+    Returns (map, ambiguous codes). Ties on the most common name break alphabetically.
+    """
+    named = raw[raw["drugname"].notna() & raw["drughiclseqno"].notna()]
+    out: dict[float, str] = {}
+    ambiguous: set[float] = set()
+    for code, names in named.groupby("drughiclseqno")["drugname"]:
+        counts = sorted(names.value_counts().items(), key=lambda kv: (-kv[1], kv[0]))
+        best = counts[0][0]
+        target = tuple(classify(best))
+        agree = sum(n for name, n in counts if tuple(classify(name)) == target)
+        if agree / len(names) >= HICL_AGREEMENT:
+            out[code] = best
+        else:
+            ambiguous.add(code)
+    return out, ambiguous
+
+
 def normalise_meds(raw: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
     report.set(SRC, "meds", "rows_in", len(raw))
     df = raw.copy()
@@ -114,15 +156,13 @@ def normalise_meds(raw: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
     report.add(SRC, "meds", "cancelled_dropped", int(cancelled.sum()))
     df = df[~cancelled].copy()
 
-    # Backfill empty names from drughiclseqno (ingredient code) using the most common name for that code.
-    named = raw[raw["drugname"].notna() & raw["drughiclseqno"].notna()]
-    hicl_name = (
-        named.groupby("drughiclseqno")["drugname"]
-        .agg(lambda s: sorted(s.value_counts().items(), key=lambda kv: (-kv[1], kv[0]))[0][0])
-        .to_dict()
-    )
+    # Backfill empty names from drughiclseqno (ingredient code) using the most common name for that code,
+    # but only for codes whose named rows agree on drug classes (some codes are grab-bags).
+    hicl_name, ambiguous = hicl_backfill_map(raw)
     empty = df["drugname"].isna() | (df["drugname"].astype(str).str.strip() == "")
-    recovered = df.loc[empty, "drughiclseqno"].map(hicl_name)
+    codes = df.loc[empty, "drughiclseqno"]
+    recovered = codes.map(hicl_name)
+    report.add(SRC, "meds", "hicl_ambiguous_dropped", int(codes.isin(ambiguous).sum()))
     df["name_source"] = "raw"
     df.loc[recovered.dropna().index, "drugname"] = recovered.dropna()
     df.loc[recovered.dropna().index, "name_source"] = "hicl"
@@ -133,6 +173,11 @@ def normalise_meds(raw: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
 
     start = df["drugstartoffset"].astype(float)
     stop = df["drugstopoffset"].astype(float)
+    # drugstopoffset == 0 is eICU's missing value (2,003 rows sit exactly at 0 vs 86 at -1). With a start after
+    # admission it cannot be a real stop: treat the stop as unknown (order stays open, like a null stop).
+    sentinel = (stop == 0) & (start > 0)
+    report.add(SRC, "meds", "stop_zero_sentinel_open", int(sentinel.sum()))
+    stop = stop.where(~sentinel, float("nan"))
     bad_stop = stop.notna() & (stop < start)
     report.add(SRC, "meds", "stop_before_start", int(bad_stop.sum()))
     stop = stop.where(~bad_stop, start)  # order stopped before it started: visible, never active
@@ -144,7 +189,7 @@ def normalise_meds(raw: pd.DataFrame, report: CleaningReport) -> pd.DataFrame:
             "t_start": start,
             "t_stop": [None if pd.isna(x) else float(x) for x in stop],
             "route": df["routeadmin"].map(normalise_route),
-            "dose": df["dosage"].map(lambda x: None if pd.isna(x) else str(x).strip() or None),
+            "dose": df["dosage"].map(normalise_dosage),
             "kind": "order",
             "name_source": df["name_source"],
         }

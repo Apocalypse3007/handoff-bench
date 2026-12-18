@@ -81,9 +81,16 @@ Order of operations: select analyte → parse number → convert unit → plausi
 ### Medications
 - eICU: cancelled orders are dropped (2,636).
 - eICU: empty `drugname` (41% of rows) is backfilled from `drughiclseqno`, using the most common name seen
-  for that ingredient code (20,554 rows, tagged `name_source = "hicl"`). Rows that stay empty are dropped (8,993).
+  for that ingredient code (20,148 rows, tagged `name_source = "hicl"`). Backfill is used only for codes where
+  at least 90% of the named rows share that name's drug classes. Three codes fail the check and are not used
+  (406 rows): one grab-bag code (insulin, lorazepam, famotidine, ...) and two vancomycin codes where the
+  brand "VANCOCIN" (possibly oral) is unclassified. Rows that stay empty are dropped (9,399).
+- eICU `drugstopoffset == 0` is a missing-value sentinel: 2,003 rows sit exactly at 0, versus 86 at -1.
+  When the order starts after admission, the stop is treated as unknown and the order stays open (1,125 rows).
 - An order whose stop precedes its start is kept as visible but never active (`t_stop = t_start`):
-  4,241 eICU, 646 MIMIC (mostly sliding-scale insulin discontinued before its start).
+  3,083 eICU, 646 MIMIC (mostly sliding-scale insulin discontinued before its start).
+- eICU `dosage` values of the form "<number> <unit code>" (6%) are decoded: 1 = mL, 3 = mg, 4 = g,
+  5 = units, 7 = mEq, 8 = mcg. The codes were inferred from the drugs that carry them; unknown codes are dropped.
 - Routes are normalised (SC/SubQ/Subcutan → SC; IV/IV Push/IVPB → IV; PO/Oral/NG → PO).
 - **Infusions** are merged into the same table (`kind = "infusion"`):
   - eICU `infusiondrug` has charted rate rows. A drug is running from a row with rate > 0 (or blank)
@@ -126,7 +133,7 @@ Order of operations: select analyte → parse number → convert unit → plausi
 
 | Source | patients | stays | labs | meds | diagnoses |
 |---|---|---|---|---|---|
-| eICU | 1,836 | 2,514 | 121,587 | 67,461 | 24,620 |
+| eICU | 1,836 | 2,514 | 121,587 | 67,060 | 24,620 |
 | MIMIC | 100 | 140 | 17,476 | 18,643 | 5,491 |
 
 Every row is validated against the pydantic schema (`handoffbench/data/schema.py`) before writing.
