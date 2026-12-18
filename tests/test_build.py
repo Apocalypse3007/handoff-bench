@@ -115,7 +115,8 @@ def test_processed_labs_sane(source: str) -> None:
         v = labs.value[labs.analyte == a]
         assert v.between(lo, hi).all(), a
         assert (labs.unit[labs.analyte == a] == CANONICAL_UNITS[a]).all()
-    assert not labs.duplicated(["stay_id", "analyte", "t_collected", "t_available", "value"]).any()
+    # one value per stay/analyte/collection time (same-time conflicts are averaged)
+    assert not labs.duplicated(["stay_id", "analyte", "t_collected"]).any()
 
 
 @pytest.mark.data

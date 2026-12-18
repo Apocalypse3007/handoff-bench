@@ -76,6 +76,8 @@ Order of operations: select analyte → parse number → convert unit → plausi
 - MIMIC lab rows with null `hadm_id` (mostly ED draws) are attached to the subject's admission when
   `charttime` ∈ [admittime − 24 h, dischtime] (1,558 attached, 3,411 outside any window dropped).
   None of them fall inside an ICU stay.
+- When one stay has several different results for the same test at the same collection time, they are averaged
+  into one row (eICU 230, MIMIC 15 groups). The merged row is available only when the last of them was available.
 - Glucose is the laboratory glucose only (eICU `glucose`, MIMIC 50931). eICU `bedside glucose` is not used.
 
 ### Medications
@@ -133,8 +135,8 @@ Order of operations: select analyte → parse number → convert unit → plausi
 
 | Source | patients | stays | labs | meds | diagnoses |
 |---|---|---|---|---|---|
-| eICU | 1,836 | 2,514 | 121,587 | 67,060 | 24,620 |
-| MIMIC | 100 | 140 | 17,476 | 18,643 | 5,491 |
+| eICU | 1,836 | 2,514 | 121,357 | 67,060 | 24,620 |
+| MIMIC | 100 | 140 | 17,461 | 18,643 | 5,491 |
 
 Every row is validated against the pydantic schema (`handoffbench/data/schema.py`) before writing.
 NaN in a required field is an error; NaN in an optional field (e.g. `t_stop`) becomes None.

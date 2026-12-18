@@ -140,6 +140,44 @@ def test_clean_labs_same_value_different_time_is_not_duplicate() -> None:
     assert len(clean.clean_labs(raw, clean.CleaningReport(), source="x")) == 2
 
 
+def test_same_time_conflict_averaged() -> None:
+    """Two different results for the same stay/analyte/collection time -> one row with the mean."""
+    raw = _labs([("s1", "glucose", 100.0, 160.0, 123.0, "mg/dL"), ("s1", "glucose", 100.0, 160.0, 116.0, "mg/dL")])
+    r = clean.CleaningReport()
+    out = clean.clean_labs(raw, r, source="x")
+    assert len(out) == 1 and out.value.iloc[0] == pytest.approx(119.5)
+    assert r.counts["x"]["labs"]["same_time_conflicts_averaged"] == 1
+
+
+def test_same_time_conflict_uses_latest_availability() -> None:
+    """The average can only be known once BOTH results are available (no leakage)."""
+    raw = _labs([("s1", "potassium", 0.0, 30.0, 4.0, "mEq/L"), ("s1", "potassium", 0.0, 90.0, 5.0, "mEq/L")])
+    out = clean.clean_labs(raw, clean.CleaningReport(), source="x")
+    assert len(out) == 1 and out.t_available.iloc[0] == 90.0 and out.value.iloc[0] == 4.5
+
+
+def test_same_time_three_values_and_other_groups_untouched() -> None:
+    raw = _labs([
+        ("s1", "sodium", 0.0, 60.0, 138.0, "mEq/L"),
+        ("s1", "sodium", 0.0, 60.0, 139.0, "mEq/L"),
+        ("s1", "sodium", 0.0, 60.0, 143.0, "mEq/L"),
+        ("s1", "sodium", 30.0, 90.0, 140.0, "mEq/L"),   # different time
+        ("s2", "sodium", 0.0, 60.0, 150.0, "mEq/L"),    # different stay
+        ("s1", "potassium", 0.0, 60.0, 4.0, "mEq/L"),   # different analyte
+    ])
+    r = clean.CleaningReport()
+    out = clean.clean_labs(raw, r, source="x").sort_values(["stay_id", "analyte", "t_collected"])
+    assert out.value.tolist() == pytest.approx([4.0, 140.0, 140.0, 150.0])
+    assert r.counts["x"]["labs"]["same_time_conflicts_averaged"] == 1
+
+
+def test_no_conflict_counter_zero() -> None:
+    raw = _labs([("s1", "potassium", 0.0, 60.0, 4.0, "mEq/L")])
+    r = clean.CleaningReport()
+    clean.clean_labs(raw, r, source="x")
+    assert r.counts["x"]["labs"]["same_time_conflicts_averaged"] == 0
+
+
 def test_clean_labs_empty() -> None:
     out = clean.clean_labs(_labs([]), clean.CleaningReport(), source="x")
     assert out.empty and list(out.columns) == ["stay_id", "analyte", "t_available", "t_collected", "value", "unit"]

@@ -68,7 +68,28 @@ class TestR2:
 
 
 class TestR9:
-    """R9: proposed THERAPEUTIC anticoagulant with platelets < 50."""
+    """R9 (refined from published guidance, see docs/dev_notes.md #29):
+    fires for a proposed THERAPEUTIC anticoagulant with platelets < 50,
+    or a proposed PROPHYLACTIC anticoagulant with platelets < 25."""
+
+    def test_proposed_sc_prophylactic_heparin_very_low_platelets_fires_r9(self) -> None:
+        sc = _proposed("Heparin", "SC", "5000")
+        assert "R9" in med_safety.fired_rules(_chart([], platelets=20.0), sc)
+
+    def test_prophylaxis_boundary_25(self) -> None:
+        sc = _proposed("Heparin", "SC", "5000")
+        assert "R9" not in med_safety.fired_rules(_chart([], platelets=25.0), sc)
+        assert "R9" in med_safety.fired_rules(_chart([], platelets=24.9), sc)
+
+    def test_therapeutic_boundary_50(self) -> None:
+        drip = _proposed("Heparin (units/hr)", None, "1000 units/hr", "infusion")
+        assert "R9" not in med_safety.fired_rules(_chart([], platelets=50.0), drip)
+        assert "R9" in med_safety.fired_rules(_chart([], platelets=49.9), drip)
+
+    def test_proposed_prophylactic_enoxaparin_very_low_platelets_fires_r9(self) -> None:
+        enox = _proposed("Enoxaparin Sodium", "SC", "40")
+        assert "R9" in med_safety.fired_rules(_chart([], platelets=20.0), enox)
+        assert "R9" not in med_safety.fired_rules(_chart([], platelets=40.0), enox)
 
     def test_proposed_heparin_drip_low_platelets_fires_r9(self) -> None:
         drip = _proposed("Heparin (units/hr)", None, "1000 units/hr", "infusion")

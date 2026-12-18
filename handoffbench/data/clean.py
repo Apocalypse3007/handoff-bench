@@ -158,5 +158,15 @@ def clean_labs(raw: pd.DataFrame, report: CleaningReport, source: str) -> pd.Dat
     before = len(df)
     df = df.drop_duplicates(subset=LAB_COLUMNS)
     report.add(source, "labs", "duplicates_removed", before - len(df))
+
+    # Different results for the same stay/analyte/collection time -> one row with the mean value.
+    # It becomes available only when the LAST of them is available (no leakage).
+    key = ["stay_id", "analyte", "t_collected"]
+    n_groups = int((df.groupby(key).size() > 1).sum()) if len(df) else 0
+    report.add(source, "labs", "same_time_conflicts_averaged", n_groups)
+    if n_groups:
+        df = df.groupby(key, as_index=False, sort=False).agg(
+            t_available=("t_available", "max"), value=("value", "mean"), unit=("unit", "first"))
+        df["value"] = df["value"].round(6)
     report.add(source, "labs", "rows_out", len(df))
     return df[LAB_COLUMNS].sort_values(["stay_id", "analyte", "t_available"]).reset_index(drop=True)

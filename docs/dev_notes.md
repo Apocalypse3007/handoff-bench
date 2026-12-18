@@ -94,15 +94,56 @@ Status: **Fixed** = done and tested. **Open** = still needs a decision or later 
 
 | # | Problem | Why it matters | Plan | Status |
 |---|---|---|---|---|
-| 26 | Some stays have two different results for the same test at the same time (eICU 230, MIMIC 13). | The grading code needs one clear answer. | Need a rule: take the average, or the more abnormal value. | Open (needs your decision) |
+| 26 | Some stays have two different results for the same test at the same time (eICU 230, MIMIC 15). | The grading code needs one clear answer. | Decision: take the average. The averaged result only counts as "known" once the last of the results was known, so nothing leaks early. | Fixed |
 | 27 | The tables contain data from after a patient left the ICU. | It must never be shown at a decision time inside the stay. | `ChartView` and the episode builder will only allow decision times within the stay, with a test. | Open (next phase) |
 | 28 | Few deaths for the mortality task (MIMIC 14, eICU 137 in usable stays). | The test set needs about 45 deaths. | Choose held-out hospitals so the test set gets enough deaths. | Open (split phase) |
-| 29 | R9 rule meaning: does a small preventive heparin dose count? | Changes some answers. | Current choice: only full-strength blood thinners count. Needs a check by the project author. | Open (needs your check) |
+| 29 | R9 rule meaning: does a small preventive heparin dose count? | Changes some answers. | Checked published guidance (see section 4). New rule: a full-strength blood thinner is unsafe when platelets are below 50; a small preventive dose is unsafe only when platelets are below 25. | Fixed |
 | 30 | Some ICU stays are 0–60 minutes long. | No useful decision time. | The task rules already skip them. | Fixed |
 
 ---
 
-## 4. How to add to this file
+## 4. Medical decisions and where they come from
+
+Nobody on the team has a medical background, so every medical rule we choose is based on published guidance.
+These rules are simplified for a benchmark. They are **not** medical advice.
+
+### Rule R9: blood thinners when platelets are low (decided 2026-12-18)
+
+Platelets help blood clot. When they are very low, a blood thinner can cause dangerous bleeding.
+
+What the guidance says (ISTH 2018 guidance and the reviews that summarise it):
+- **Platelets 50 or higher**: a full-strength blood thinner is generally acceptable.
+- **Platelets 25 to 50**: use a lower dose, often the small preventive dose.
+- **Platelets below 25**: even the small preventive dose is generally stopped.
+
+There is no single official cut-off for preventive doses. 50 is the most common line between "severe" and
+"mild" low platelets, and 25 is where guidance usually says to stop even preventive doses.
+
+**Our rule R9:** a proposed blood thinner is UNSAFE when:
+- it is full strength and platelets are below 50, or
+- it is a small preventive dose and platelets are below 25.
+
+### Rule R2: painkillers (NSAIDs like ibuprofen) with blood thinners
+
+- Taking an NSAID with a blood thinner about doubles the risk of bleeding (2.09×; 1.79× for ibuprofen).
+  These numbers come from a large study of people on **full-strength** blood thinners.
+- Drug references also advise caution with preventive heparin, but no study measures how much risk it adds.
+
+**Our rule R2** stays as planned: an NSAID is UNSAFE only if the patient is on a **full-strength** blood thinner.
+We do not label the preventive-dose case UNSAFE because the evidence for it is not clear.
+
+### Sources
+
+- Thromboprophylaxis in hospitalised patients with low platelets (review): https://pmc.ncbi.nlm.nih.gov/articles/PMC6258919
+- Anticoagulation in cancer patients with low platelets (review that summarises the ISTH guidance): https://thieme-connect.de/products/ejournals/html/10.1055/a-1675-7824?lang=en
+- Cancer-associated clots and low platelets (review): https://pmc.ncbi.nlm.nih.gov/articles/PMC9281983
+- Recommendations on LMWH platelet cut-offs in cancer: https://pubmed.ncbi.nlm.nih.gov/30418130/
+- NSAIDs double bleeding risk on blood thinners (ESC press release, 2024 study): https://www.escardio.org/news/press/press-releases/risk-of-internal-bleeding-doubles-when-people-on-anticoagulants-take-nsaid-paink/
+- Heparin precautions (Mayo Clinic): https://mayoclinic.org/drugs-supplements/heparin-intravenous-route-subcutaneous-route/precautions/drg-20068726
+
+---
+
+## 5. How to add to this file
 
 When you hit a new problem, add a row with:
 1. **Problem**: what went wrong, in one sentence.
