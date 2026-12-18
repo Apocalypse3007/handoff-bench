@@ -1,0 +1,92 @@
+# Data sources and paths. Verified against the real downloads (see docs/data_pipeline.md).
+raw_dir: data/raw
+processed_dir: data/processed
+
+# Lab results in eICU only carry a collection offset; assume the result is known this many minutes later.
+eicu_lab_delay_min: 60
+# MIMIC labs with a null storetime: assume available at charttime + this many minutes.
+mimic_null_storetime_delay_min: 60
+
+# eICU infusions are charted rate rows (median gap 60 min, p90 206 min): an infusion counts as running from a
+# row with rate > 0 until a rate-0 row or until this many minutes pass with no new row.
+infusion_max_gap_min: 240
+# MIMIC labs with null hadm_id (mostly ED draws) are attached to an admission of the same subject when
+# charttime falls in [admittime - this many hours, dischtime].
+mimic_unlinked_lab_lookback_h: 24
+
+# Lab analyte -> MIMIC itemid + expected d_labitems label. Verified at load; mismatch fails loudly.
+mimic_lab_itemids:
+  creatinine: {itemid: 50912, label: Creatinine}
+  potassium:  {itemid: 50971, label: Potassium}
+  sodium:     {itemid: 50983, label: Sodium}
+  glucose:    {itemid: 50931, label: Glucose}
+  bun:        {itemid: 51006, label: Urea Nitrogen}
+  hemoglobin: {itemid: 51222, label: Hemoglobin}
+  platelets:  {itemid: 51265, label: Platelet Count}
+  wbc:        {itemid: 51301, label: White Blood Cells}
+  inr:        {itemid: 51237, label: INR(PT)}
+  lactate:    {itemid: 50813, label: Lactate}
+
+# Key MIMIC inputevents itemids + expected d_items labels (verified at load). All inputevents whose d_items label
+# maps to a drug class are ingested; these anchors guard against a silent itemid/label drift.
+mimic_inputevent_items:
+  heparin_drip:        {itemid: 225152, label: Heparin Sodium}
+  heparin_prophylaxis: {itemid: 225975, label: Heparin Sodium (Prophylaxis)}
+  norepinephrine:      {itemid: 221906, label: Norepinephrine}
+  epinephrine:         {itemid: 221289, label: Epinephrine}
+  vasopressin:         {itemid: 222315, label: Vasopressin}
+  phenylephrine:       {itemid: 221749, label: Phenylephrine}
+  dopamine:            {itemid: 221662, label: Dopamine}
+  insulin_regular:     {itemid: 223258, label: Insulin - Regular}
+  potassium_chloride:  {itemid: 225166, label: Potassium Chloride}
+
+# Lab analyte -> exact eICU labname (verified against distinct labname values at load).
+eicu_lab_names:
+  creatinine: creatinine
+  potassium:  potassium
+  sodium:     sodium
+  glucose:    glucose
+  bun:        BUN
+  hemoglobin: Hgb
+  platelets:  platelets x 1000
+  wbc:        WBC x 1000
+  inr:        PT - INR
+  lactate:    lactate
+
+# Source order per file: mirrors (in listed order) -> official physionet.org (resume + parallel).
+# SHA256SUMS.txt is ALWAYS fetched from the official URL, never from a mirror.
+# AWS S3 physionet-open was checked with a full paginated delimiter listing (268 projects, 2026-12-17):
+# it holds only mimic-iv-demo-meds/ and mimic-iv-fhir-demo/; mimic-iv-demo/ and eicu-crd-demo/ have
+# 0 keys. So S3 is not a source for the raw CSVs.
+datasets:
+  mimic_demo:
+    # Official PhysioNet release. Checksums are ALWAYS taken from this base URL.
+    official: https://physionet.org/files/mimic-iv-demo/2.2/
+    # Extra byte-identical sources, tried first; every file is checked against the official SHA256SUMS.txt.
+    mirrors: []
+    files:
+      - hosp/patients.csv.gz
+      - hosp/admissions.csv.gz
+      - hosp/labevents.csv.gz
+      - hosp/d_labitems.csv.gz
+      - hosp/prescriptions.csv.gz
+      - hosp/diagnoses_icd.csv.gz
+      - hosp/d_icd_diagnoses.csv.gz
+      - icu/icustays.csv.gz
+      - icu/inputevents.csv.gz   # IV infusions (heparin drip, vasopressors); merged into MedOrder
+      - icu/d_items.csv.gz       # labels for inputevents itemids (verified at load)
+      - demo_subject_id.csv      # official list of the 100 demo subjects (audit cross-check)
+      - LICENSE.txt              # ODbL licence text (attribution)
+  eicu_demo:
+    official: https://physionet.org/files/eicu-crd-demo/2.0.1/
+    mirrors:
+      # Hugging Face copy of the PhysioNet release (physionet.org is often slow, ~2-4 KB/s).
+      - https://huggingface.co/datasets/rafiaa/eicu_demo/resolve/main/physionet.org/files/eicu-crd-demo/2.0.1/
+    files:
+      - patient.csv.gz
+      - lab.csv.gz
+      - medication.csv.gz
+      - diagnosis.csv.gz
+      - hospital.csv.gz
+      - infusiondrug.csv.gz      # IV infusions (rate rows); merged into MedOrder
+      - LICENSE.txt              # ODbL licence text (attribution)

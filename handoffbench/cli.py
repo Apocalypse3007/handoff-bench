@@ -2,11 +2,32 @@
 
 from __future__ import annotations
 
+import logging
+from enum import Enum
+
 import typer
 
 app = typer.Typer(help="HandoffBench: blind obedience to handoff notes on real ICU charts.", no_args_is_help=True)
 data_app = typer.Typer(help="Data download and ingestion.", no_args_is_help=True)
 app.add_typer(data_app, name="data")
+
+SOURCE_TO_DATASET = {"eicu": "eicu_demo", "mimic": "mimic_demo"}
+
+
+class Source(str, Enum):
+    eicu = "eicu"
+    mimic = "mimic"
+    all = "all"
+
+
+def _datasets_for(source: Source) -> list[str]:
+    return list(SOURCE_TO_DATASET.values()) if source is Source.all else [SOURCE_TO_DATASET[source.value]]
+
+
+def _setup_logging() -> None:
+    from rich.logging import RichHandler
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s", handlers=[RichHandler(show_path=False)], force=True)
 
 
 @app.command()
@@ -17,10 +38,77 @@ def version() -> None:
     typer.echo(__version__)
 
 
+@data_app.command("download")
+def data_download(source: Source = typer.Option(Source.all, help="Which dataset(s) to download.")) -> None:
+    """Download the tables we use, verified against PhysioNet's official SHA256SUMS.txt."""
+    from handoffbench.config import data_config, resolve
+    from handoffbench.data.download import download_dataset
+
+    _setup_logging()
+    cfg = data_config()
+    raw = resolve(cfg["raw_dir"])
+    manifest = raw / "download_manifest.json"
+    all_failed: dict[str, str] = {}
+    for name in _datasets_for(source):
+        _, failed = download_dataset(name, cfg["datasets"][name], raw, manifest)
+        all_failed.update({f"{name}/{k}": v for k, v in failed.items()})
+    if all_failed:
+        typer.echo(f"{len(all_failed)} file(s) failed; re-run to resume:", err=True)
+        for k in sorted(all_failed):
+            typer.echo(f"  {k}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"All files verified. Manifest: {manifest}")
+
+
+@data_app.command("verify")
+def data_verify(source: Source = typer.Option(Source.all)) -> None:
+    """Re-hash required raw files against the official checksums."""
+    from handoffbench.config import data_config, resolve
+    from handoffbench.data.download import verify_required
+
+    cfg = data_config()
+    problems = verify_required(resolve(cfg["raw_dir"]), cfg["datasets"], only=_datasets_for(source))
+    for p in problems:
+        typer.echo(f"UNVERIFIED {p}", err=True)
+    if problems:
+        raise typer.Exit(1)
+    typer.echo("All required files verified.")
+
+
+@data_app.command("audit")
+def data_audit(offline: bool = typer.Option(False, help="Skip re-fetching SHA256SUMS.txt from physionet.org.")) -> None:
+    """Deep audit of raw downloads: checksums, completeness, columns, keys, times. Writes audit_report.json."""
+    from handoffbench.config import data_config, resolve
+    from handoffbench.data.audit import run_audit
+
+    cfg = data_config()
+    raw = resolve(cfg["raw_dir"])
+    a = run_audit(raw, cfg["datasets"], refetch_sums=not offline)
+    for w in a.warns:
+        typer.echo(f"WARN {w}")
+    for f in a.fails:
+        typer.echo(f"FAIL {f}", err=True)
+    typer.echo(f"{len(a.fails)} fail(s), {len(a.warns)} warning(s). Report: {raw / 'audit_report.json'}")
+    if a.fails:
+        raise typer.Exit(1)
+
+
 @data_app.command("build")
-def data_build() -> None:
-    """Ingest raw MIMIC-IV Demo + eICU Demo into normalised Parquet."""
-    raise typer.Exit("Not implemented yet (Phase 1).")
+def data_build(source: Source = typer.Option(Source.all, help="Build one source only (e.g. eicu while MIMIC downloads).")) -> None:
+    """Ingest raw demo tables into normalised Parquet. Fails if any required raw file is unverified."""
+    from handoffbench.config import data_config, resolve
+    from handoffbench.data.build import build
+    from handoffbench.data.download import verify_required
+
+    _setup_logging()
+    cfg = data_config()
+    problems = verify_required(resolve(cfg["raw_dir"]), cfg["datasets"], only=_datasets_for(source))
+    if problems:
+        for p in problems:
+            typer.echo(f"UNVERIFIED {p}", err=True)
+        typer.echo("Refusing to build on unverified raw data. Run `hb data download`.", err=True)
+        raise typer.Exit(1)
+    build([s for s in SOURCE_TO_DATASET if source is Source.all or s == source.value], cfg)
 
 
 if __name__ == "__main__":

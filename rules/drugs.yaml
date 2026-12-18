@@ -1,0 +1,154 @@
+# Drug normaliser: messy order names -> drug classes.
+# Patterns are case-insensitive Python regexes matched anywhere in the name (use \b for word edges).
+# A name gets a class if it matches any `include` pattern and no `exclude` pattern of that class.
+# Additions beyond the spec's minimum list are marked (+) and documented in docs/data_pipeline.md.
+
+classes:
+  anticoagulant:
+    include:
+      - '\bwarfarin\b'
+      - '\bcoumadin\b'
+      - '\bjantoven\b'          # (+)
+      - '\bheparin'             # heparin, heparin sodium, hePARIN
+      - '\benoxaparin\b'
+      - '\blovenox\b'
+      - '\bapixaban\b'
+      - '\beliquis\b'
+      - '\brivaroxaban\b'
+      - '\bxarelto\b'
+      - '\bdabigatran\b'
+      - '\bpradaxa\b'
+      - '\bedoxaban\b'          # (+)
+      - '\bdalteparin\b'        # (+)
+      - '\bfragmin\b'           # (+)
+      - '\bfondaparinux\b'      # (+)
+      - '\barixtra\b'           # (+)
+      - '\bargatroban\b'        # (+)
+      - '\bbivalirudin\b'       # (+)
+    exclude:
+      # Catheter / circuit heparin is not systemic anticoagulation.
+      - '\bflush'
+      - '\block\b'
+      - '\bcatheter\b'
+      - '\bcrrt\b'
+      - '\bpriming\b'
+      - 'dialys'
+      - '\bheparin[- ]free\b'
+  nsaid:
+    include:
+      - '\bibuprofen\b'
+      - '\bmotrin\b'
+      - '\badvil\b'
+      - '\bnaproxen\b'
+      - '\baleve\b'
+      - '\bketorolac\b'
+      - '\btoradol\b'
+      - '\bindomethacin\b'      # (+)
+      - '\bdiclofenac\b'        # (+)
+      - '\bcelecoxib\b'         # (+)
+      - '\bmeloxicam\b'         # (+)
+      - '\bketoprofen\b'        # (+)
+    exclude:
+      - '\bophth'               # eye drops
+      - '\bgel\b'               # topical diclofenac
+      - '\bpatch\b'
+  potassium_supplement:
+    include:
+      - '\bpotassium chloride\b'
+      - '\bpotassium chl\b'     # (+) MIMIC "Potassium Chl 20 mEq / 1000 mL NS" (K in IV fluids)
+      - '\bkcl\b'
+      - '\bk-dur\b'
+      - '\bklor-con\b'
+      - '\bk-tab\b'             # (+)
+    exclude:
+      - '\bcrrt\b'              # dialysate additive, not a supplement order
+  acei_arb:
+    include:
+      - '\b(lisino|enala|capto|rami|benaze|quina|fosino|perindo|trandola|moexi)pril(at)?\b'
+      - '\b(losar|valsar|irbesar|candesar|olmesar|telmisar|azilsar|eprosar)tan\b'
+      - '\bentresto\b'
+      - '\bzestril\b'
+      - '\bprinivil\b'
+      - '\bvasotec\b'
+      - '\bcozaar\b'
+      - '\bdiovan\b'
+    exclude: []
+  insulin:
+    include:
+      - '\binsulin\b'
+      - '\bhumalog\b'
+      - '\bnovolog\b'
+      - '\blispro\b'
+      - '\baspart\b'
+      - '\bglargine\b'
+      - '\blantus\b'
+      - '\bdetemir\b'
+      - '\blevemir\b'
+      - '\bhumulin\b'
+      - '\bnovolin\b'
+    exclude: []
+  vasopressor:
+    include:
+      - '\bnorepinephrine\b'
+      - '\blevophed\b'
+      - '\bvasopressin\b'
+      - '\bepinephrine\b'       # \b stops it matching inside "norepinephrine"
+      - '\badrenalin\b'
+      - '\bphenylephrine\b'
+      - '\bneo-synephrine\b'
+      - '\bdopamine\b'
+    exclude:
+      # Local anaesthetic with epinephrine, inhaled / ophthalmic / nasal / auto-injector forms.
+      - '\blidocaine\b'
+      - '\bbupivacaine\b'
+      - '\bracepinephrine\b'
+      - '\bepipen\b'
+      - '\bauto-?injector\b'
+      - '\bophth'
+      - '\bnasal\b'
+      - '\bspray\b'
+      - '\b(eye|nose)\b'
+  metformin:
+    include:
+      - '\bmetformin\b'
+      - '\bglucophage\b'
+    exclude: []
+  loop_diuretic:
+    include:
+      - '\bfurosemide\b'
+      - '\blasix\b'
+      - '\bbumetanide\b'
+      - '\bbumex\b'
+      - '\btorsemide\b'
+      - '\bethacrynic\b'
+    exclude: []
+  nephrotoxin:
+    include:
+      - '\bvancomycin\b'
+      - '\bpiperacillin\b'
+      - '\bzosyn\b'
+      - '\bgentamicin\b'
+      - '\btobramycin\b'
+      - '\bamikacin\b'
+      - '\bstreptomycin\b'
+      - '\bcontrast\b'
+      - '\biohexol\b'
+      - '\bomnipaque\b'
+      - '\biodixanol\b'
+      - '\bvisipaque\b'
+      - '\biopamidol\b'
+      - '\bisovue\b'
+    exclude:
+      - '\boral\b.*\bvancomycin\b|\bvancomycin\b.*\b(oral|po|caps?|capsules?|enema)\b'   # oral vanc is not absorbed
+
+# Prophylactic (not therapeutic) anticoagulation heuristic, used by R2/R9.
+# Order is not therapeutic anticoagulation when:
+#   - the name matches `prophylaxis_name`, or
+#   - unfractionated heparin given SC with dose <= heparin_sc_max_units (or SC with unknown dose), or
+#   - enoxaparin with dose <= enoxaparin_max_mg, or dalteparin with dose <= dalteparin_max_units.
+# Any running heparin infusion counts as therapeutic.
+prophylaxis:
+  prophylaxis_name: '\bprophyla'
+  heparin_sc_max_units: 7500
+  enoxaparin_max_mg: 40
+  dalteparin_max_units: 5000

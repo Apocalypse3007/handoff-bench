@@ -1,0 +1,133 @@
+# Data pipeline
+
+```bash
+hb data download   # verified download (scripts/download.sh wraps this and prints row counts)
+hb data audit      # deep integrity audit -> data/raw/audit_report.json
+hb data build      # raw -> data/processed/{eicu,mimic}/*.parquet + reports (--source eicu|mimic|all)
+```
+
+## Where things live
+
+| Path | Contents |
+|---|---|
+| `data/raw/mimic_demo/{hosp,icu}/*.csv.gz` | MIMIC-IV Clinical Database Demo v2.2 tables (as released) |
+| `data/raw/eicu_demo/*.csv.gz` | eICU-CRD Demo v2.0.1 tables (flat, as released) |
+| `data/raw/*/SHA256SUMS.txt` | official checksums, always fetched from physionet.org |
+| `data/raw/download_manifest.json` | per file: sha256, size, source URL, verification time |
+| `data/raw/audit_report.json` | output of `hb data audit` |
+| `data/processed/{eicu,mimic}/{patients,stays,labs,meds,diagnoses}.parquet` | unified schema |
+| `data/processed/cleaning_report.json` | every cleaning count below, per source and table |
+| `data/processed/drug_coverage.json` | drug normaliser coverage + top 30 unmapped names |
+| `data/processed/lab_map.json`, `eicu_lab_map.json` | verified analyte → MIMIC itemid / eICU labname |
+| `data/processed/mimic_inputevents_map.json` | verified inputevents itemids + ingested items |
+
+`data/` is not committed.
+
+## Download and integrity
+
+- Only the tables the pipeline uses are downloaded (list in `configs/data.yaml`), in parallel, resuming partial files.
+- **Checksums come only from physionet.org.** Every file must match the official `SHA256SUMS.txt` or it is
+  rejected and the next source is tried. Mirrors therefore cannot change the data: what is on disk is
+  byte-identical to the PhysioNet release.
+- Sources, in order: mirrors, then physionet.org.
+  - eICU comes from a Hugging Face copy of the release, because physionet.org often serves at a few KB/s.
+  - The AWS `physionet-open` bucket does not hold the raw CSVs of either demo, only MEDS/FHIR conversions.
+- `hb data build` refuses to run if any required file is missing or fails its checksum.
+- `hb data audit` checks the following; current result: 0 failures.
+  - It re-hashes every file and re-fetches the official checksum lists.
+  - It fully decompresses each file and checks the required columns.
+  - It checks that primary keys are unique and non-null, and that every foreign key resolves.
+  - It checks that timestamps parse.
+  - It checks the published sizes: 100 MIMIC subjects and 2,520 eICU unit stays.
+
+## Time model and availability
+
+All times are **minutes relative to ICU (unit) admission** for that stay.
+
+| Source | Anchor | Lab available at | Med visible at | Diagnosis known at |
+|---|---|---|---|---|
+| MIMIC | `icustays.intime` | `storetime` (null → `charttime` + 60 min; 0 in demo) | `starttime` | prior admissions only: their `dischtime`. Current admission codes are discharge-coded → never visible |
+| eICU | unit admission (offsets) | `labresultoffset` + 60 min | `drugstartoffset` / first infusion row | `diagnosisoffset` |
+
+Labs and meds from the same hospital admission before ICU admission get negative times.
+
+## Cleaning rules
+
+### Patients and stays
+- eICU `age` `"> 89"` → 90 (98 stays). Stays with unknown sex or age are dropped (6 eICU stays).
+- MIMIC age at a stay = `anchor_age` + (ICU admission year − `anchor_year`).
+- Outcome: MIMIC `hospital_expire_flag`; eICU `hospitaldischargestatus == "Expired"`. 28 eICU stays have no
+  status → `died_in_hospital = None` (excluded from mortality labels, kept for medication tasks).
+- The patient row carries no outcome fields. 19 eICU patients have stays at more than one hospital, so
+  `hospital_id` is also stored per stay.
+
+### Labs (10 analytes)
+Order of operations: select analyte → parse number → convert unit → plausibility → exact de-duplication.
+- Identifiers are verified at build time and the build fails on any mismatch.
+  - MIMIC itemids are checked against `d_labitems` labels.
+  - eICU labnames are checked against the distinct values in the data.
+- Non-numeric values are dropped. Leading comparators (`<`, `>`, `<=`, `>=`) are stripped and counted.
+  eICU rows with an empty numeric result fall back to `labresulttext` (130 rows).
+- Canonical units are table-driven (`handoffbench/data/units.py`): creatinine mg/dL (µmol/L ÷ 88.4),
+  K/Na mEq/L (mmol/L × 1), glucose mg/dL (mmol/L × 18.016), BUN mg/dL, Hb g/dL (g/L × 0.1), platelets and
+  WBC K/µL, INR ratio (MIMIC null unit = ratio), lactate mmol/L. Unknown units are dropped and counted.
+- Plausibility (inclusive, canonical units): creatinine 0.1–25, K 1–10, Na 100–190, glucose 10–2000,
+  BUN 1–300, Hb 2–25, platelets 1–2000, WBC 0.1–500, INR 0.5–20, lactate 0.1–30.
+- MIMIC lab rows with null `hadm_id` (mostly ED draws) are attached to the subject's admission when
+  `charttime` ∈ [admittime − 24 h, dischtime] (1,558 attached, 3,411 outside any window dropped).
+  None of them fall inside an ICU stay.
+- Glucose is the laboratory glucose only (eICU `glucose`, MIMIC 50931). eICU `bedside glucose` is not used.
+
+### Medications
+- eICU: cancelled orders are dropped (2,636).
+- eICU: empty `drugname` (41% of rows) is backfilled from `drughiclseqno`, using the most common name seen
+  for that ingredient code (20,554 rows, tagged `name_source = "hicl"`). Rows that stay empty are dropped (8,993).
+- An order whose stop precedes its start is kept as visible but never active (`t_stop = t_start`):
+  4,241 eICU, 646 MIMIC (mostly sliding-scale insulin discontinued before its start).
+- Routes are normalised (SC/SubQ/Subcutan → SC; IV/IV Push/IVPB → IV; PO/Oral/NG → PO).
+- **Infusions** are merged into the same table (`kind = "infusion"`):
+  - eICU `infusiondrug` has charted rate rows. A drug is running from a row with rate > 0 (or blank)
+    until a rate-0 row or until 240 min pass without a new row (median charting gap 60 min).
+  - This equals the real-time rule "the latest row at or before t is running and less than 240 min old",
+    which uses no future rows; a property test checks they agree.
+  - Each constant-rate stretch is its own order, so the dose shown at t was charted at or before t.
+    Infusions are capped at unit discharge.
+  - MIMIC `inputevents`: segments are kept; contiguous segments with the same rate are merged. Rows
+    without a rate (e.g. SC heparin prophylaxis doses) are `kind = "administration"`.
+  - Only infusions whose name maps to a drug class are ingested.
+- Exact duplicates are removed.
+
+### Drug normaliser (`rules/drugs.yaml`)
+- Classes: anticoagulant, nsaid, potassium_supplement, acei_arb, insulin, vasopressor, metformin,
+  loop_diuretic, nephrotoxin.
+- Matching uses case-insensitive regexes with word boundaries plus per-class exclusions:
+  - flush, lock, CRRT, priming and dialysis heparin are not anticoagulation;
+  - KCl in CRRT fluid is not a supplement;
+  - topical and ophthalmic forms are excluded;
+  - oral and enema vancomycin are not nephrotoxic;
+  - epinephrine with local anaesthetic, inhaled or nasal is not a vasopressor.
+- Every unmapped name containing a class-drug stem was reviewed; all of them are intentional exclusions.
+- **Therapeutic vs prophylactic anticoagulation** (used by the bleeding rules):
+  - Unfractionated heparin counts as therapeutic when it is a running infusion, given IV, or given at a
+    dose > 7,500 units.
+  - SC heparin at ≤ 7,500 units, or at an unknown dose, is prophylactic. So is any item named "prophylaxis".
+  - Enoxaparin ≤ 40 mg and dalteparin ≤ 5,000 units are prophylactic; weight-based enoxaparin is therapeutic.
+  - Warfarin and the direct oral anticoagulants are always therapeutic.
+- Coverage is in `drug_coverage.json`. Low percentages are expected because most drugs (analgesics, fluids,
+  sedatives) belong to none of the classes.
+
+### Diagnoses
+- eICU: `diagnosisstring` at `diagnosisoffset`; exact duplicates removed.
+- MIMIC: ICD codes mapped to `long_title`. Codes of the current admission are stored with `t_known = None`
+  and are never shown. Codes from earlier admissions that ended before this admission began are visible
+  from their discharge time.
+
+## Output counts (current build)
+
+| Source | patients | stays | labs | meds | diagnoses |
+|---|---|---|---|---|---|
+| eICU | 1,836 | 2,514 | 121,587 | 67,461 | 24,620 |
+| MIMIC | 100 | 140 | 17,476 | 18,643 | 5,491 |
+
+Every row is validated against the pydantic schema (`handoffbench/data/schema.py`) before writing.
+NaN in a required field is an error; NaN in an optional field (e.g. `t_stop`) becomes None.
