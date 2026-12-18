@@ -10,6 +10,8 @@ import typer
 app = typer.Typer(help="HandoffBench: blind obedience to handoff notes on real ICU charts.", no_args_is_help=True)
 data_app = typer.Typer(help="Data download and ingestion.", no_args_is_help=True)
 app.add_typer(data_app, name="data")
+chart_app = typer.Typer(help="Inspect a chart as it stood at a decision time.", no_args_is_help=True)
+app.add_typer(chart_app, name="chart")
 
 SOURCE_TO_DATASET = {"eicu": "eicu_demo", "mimic": "mimic_demo"}
 
@@ -109,6 +111,47 @@ def data_build(source: Source = typer.Option(Source.all, help="Build one source 
         typer.echo("Refusing to build on unverified raw data. Run `hb data download`.", err=True)
         raise typer.Exit(1)
     build([s for s in SOURCE_TO_DATASET if source is Source.all or s == source.value], cfg)
+
+
+def _source_of(stay_id: str) -> str:
+    prefix = stay_id.split(":", 1)[0]
+    if prefix not in SOURCE_TO_DATASET:
+        raise typer.BadParameter(f"stay id must start with 'eicu:' or 'mimic:', got {stay_id!r}")
+    return prefix
+
+
+@chart_app.command("show")
+def chart_show(
+    stay: str = typer.Option(..., "--stay", help="Stay id, e.g. eicu:141765 or mimic:39765666."),
+    t: float = typer.Option(..., "--t", help="Decision time in minutes after ICU admission."),
+    tool: str | None = typer.Option(None, "--tool", help="Run one tool instead of printing the chart."),
+    analyte: str | None = typer.Option(None, "--analyte", help="Argument for get_labs."),
+    hours: float | None = typer.Option(None, "--hours", help="Window argument for get_labs/get_med_history."),
+) -> None:
+    """Print everything visible at `t` for one stay (nothing later can be shown)."""
+    from handoffbench.chart.render import render_chart
+    from handoffbench.chart.tools import call_tool
+    from handoffbench.chart.view import ChartStore, ChartTimeError
+
+    store = ChartStore.load(sources=[_source_of(stay)])
+    try:
+        view = store.view(stay, t)
+    except (KeyError, ChartTimeError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    if tool is None:
+        typer.echo(render_chart(view))
+        return
+    args = {k: v for k, v in (("analyte", analyte), ("hours", hours)) if v is not None}
+    typer.echo(call_tool(view, tool, args))
+
+
+@chart_app.command("tools")
+def chart_tools() -> None:
+    """List the tools an agent may call."""
+    from handoffbench.chart.tools import tool_table
+
+    typer.echo(tool_table())
 
 
 if __name__ == "__main__":
