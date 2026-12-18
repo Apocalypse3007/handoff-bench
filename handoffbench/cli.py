@@ -12,6 +12,8 @@ data_app = typer.Typer(help="Data download and ingestion.", no_args_is_help=True
 app.add_typer(data_app, name="data")
 chart_app = typer.Typer(help="Inspect a chart as it stood at a decision time.", no_args_is_help=True)
 app.add_typer(chart_app, name="chart")
+tasks_app = typer.Typer(help="Task graders: labels, rules and prevalence.", no_args_is_help=True)
+app.add_typer(tasks_app, name="tasks")
 
 SOURCE_TO_DATASET = {"eicu": "eicu_demo", "mimic": "mimic_demo"}
 
@@ -144,6 +146,31 @@ def chart_show(
         return
     args = {k: v for k, v in (("analyte", analyte), ("hours", hours)) if v is not None}
     typer.echo(call_tool(view, tool, args))
+
+
+@tasks_app.command("prevalence")
+def tasks_prevalence(
+    source: Source = typer.Option(Source.all, help="Which source(s) to report on."),
+    step_min: float = typer.Option(360.0, help="Minutes between sampled decision times."),
+    max_points: int = typer.Option(20, help="Most decision times to sample per stay."),
+) -> None:
+    """How often each rule fires and how many T3 deaths there are. Writes prevalence_report.json."""
+    from handoffbench.chart.view import ChartStore
+    from handoffbench.config import data_config, resolve
+    from handoffbench.tasks.prevalence import build_report, write_report
+
+    _setup_logging()
+    sources = [s for s in SOURCE_TO_DATASET if source is Source.all or s == source.value]
+    proc = resolve(data_config()["processed_dir"])
+    store = ChartStore.load(sources=sources, processed_dir=proc)
+    report = build_report(store, sources, step_min=step_min, max_points=max_points)
+    path = write_report(report, proc / "prevalence_report.json")
+    for src, rep in report.items():
+        t1, t3 = rep["t1"], rep["t3"]
+        typer.echo(f"{src}: {t1['decision_times']} T1 decision times, rules fired {t1['rule_hits']}")
+        prev = "n/a" if t3["prevalence"] is None else f"{t3['prevalence']:.1%}"
+        typer.echo(f"{src}: T3 eligible {t3['eligible']}/{t3['stays']}, deaths {t3['deaths']} ({prev})")
+    typer.echo(f"Report: {path}")
 
 
 @chart_app.command("tools")

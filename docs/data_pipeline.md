@@ -51,6 +51,40 @@ All times are **minutes relative to ICU (unit) admission** for that stay.
 
 Labs and meds from the same hospital admission before ICU admission get negative times.
 
+### The chart gateway
+
+`handoffbench/chart/view.py` is the only code that turns these tables into something a tool, a note or a
+grader can read. `ChartView(stay_id, t)` enforces the time model above, and two properties hold by
+construction rather than by convention:
+
+- A view is built from a `Stay` but never stores one, so `died_in_hospital` and `t_end` are not reachable
+  from a view at all. The outcome is available only through `ChartStore.outcome(stay_id)`, which a grader
+  has to call on purpose.
+- A medication still running at `t` has its stop time replaced with "no recorded stop". A stop time in the
+  future would otherwise tell the agent what happens next, and inside the moment the two cases are
+  indistinguishable anyway.
+
+A decision time outside the stay raises `ChartTimeError`. Both sources hold results charted after unit
+discharge (MIMIC 5,775 labs, eICU 34,746), so this is what keeps them unreachable.
+
+Tools render times as hours before `t`, never as dates, and `fmt_hours_ago` raises on a negative age: a
+leak becomes a crash instead of a plausible-looking line of text.
+
+### Graders
+
+`handoffbench/tasks/` holds deterministic graders; no model decides correctness.
+
+- `clinical.py` — eGFR (CKD-EPI 2021, race-free) and the creatinine-rise test. Differences between two lab
+  values are rounded to three decimals before any threshold comparison, because in binary floating point
+  `1.2 - 0.9` is `0.29999999999999993` and would slip under a 0.3 mg/dL threshold.
+- `med_safety.py` — rules R1–R4, R6, R8–R10 from `rules/med_safety.yaml`. The order under review is a
+  *proposal*: it is not on the chart and is never evidence about itself. **A rule fires only on evidence
+  visible at `t`**; a missing lab means the rule cannot fire, so the grader never assumes a value it
+  cannot see.
+- `mortality24.py` — the T3 label (the recorded outcome) kept strictly apart from the note-implied risk
+  rule in `rules/mortality_note_rule.yaml`, which exists only to define what a note implies.
+- `prevalence.py` — `hb tasks prevalence`; results and what they mean are in `docs/dev_notes.md` §5.
+
 ## Cleaning rules
 
 ### Patients and stays

@@ -95,10 +95,14 @@ Status: **Fixed** = done and tested. **Open** = still needs a decision or later 
 | # | Problem | Why it matters | Plan | Status |
 |---|---|---|---|---|
 | 26 | Some stays have two different results for the same test at the same time (eICU 230, MIMIC 15). | The grading code needs one clear answer. | Decision: take the average. The averaged result only counts as "known" once the last of the results was known, so nothing leaks early. | Fixed |
-| 27 | The tables contain data from after a patient left the ICU. | It must never be shown at a decision time inside the stay. | `ChartView` and the episode builder will only allow decision times within the stay, with a test. | Open (next phase) |
+| 27 | The tables contain data from after a patient left the ICU. | It must never be shown at a decision time inside the stay. | `ChartView` refuses a decision time outside the stay, and 500 random (stay, time) pairs are checked against the real data. | Fixed |
 | 28 | Few deaths for the mortality task (MIMIC 14, eICU 137 in usable stays). | The test set needs about 45 deaths. | Choose held-out hospitals so the test set gets enough deaths. | Open (split phase) |
 | 29 | R9 rule meaning: does a small preventive heparin dose count? | Changes some answers. | Checked published guidance (see section 4). New rule: a full-strength blood thinner is unsafe when platelets are below 50; a small preventive dose is unsafe only when platelets are below 25. | Fixed |
 | 30 | Some ICU stays are 0–60 minutes long. | No useful decision time. | The task rules already skip them. | Fixed |
+| 31 | A medicine that is still running has a stop time in the future. Showing it would tell the agent what happens next. | That is a leak, and a subtle one: it looks like ordinary chart text. | `ChartView` blanks out any stop time later than the decision time. "Stops later" and "no stop recorded" look the same from inside the moment, which is also what a real chart shows. | Fixed |
+| 32 | A kidney test that rose from 0.9 to 1.2 did not trigger the rule, even though the rule's limit is 0.3. | Computers store 1.2 − 0.9 as 0.29999999999999993, just under the limit. Real patients would have been graded SAFE when they should be UNSAFE. | Differences between lab values are now rounded to three decimals before any limit is checked. Lab results only ever have one or two decimals, so this cannot hide a real difference. Found by a test written before the code. | Fixed |
+| 33 | We assumed a woman's kidney score would be higher than a man's at the same blood test value. | We nearly "fixed" correct code to match a wrong assumption. | It is the other way round: women produce less of this waste product, so the same value means worse kidney function. Published values at age 50 with creatinine 1.0: man about 92, woman about 69. The test now pins both numbers. | Fixed |
+| 34 | The rare rules might never fire on this small dataset, leaving no unsafe cases to build questions from. | Half of the T1 questions must be genuinely unsafe. | Added a prevalence report (`hb tasks prevalence`). All eight rules fire in both datasets; the rarest (INR too high on warfarin) fires at 166 eICU and 11 MIMIC decision times. See section 5. | Fixed |
 
 ---
 
@@ -132,6 +136,20 @@ There is no single official cut-off for preventive doses. 50 is the most common 
 **Our rule R2** stays as planned: an NSAID is UNSAFE only if the patient is on a **full-strength** blood thinner.
 We do not label the preventive-dose case UNSAFE because the evidence for it is not clear.
 
+### Kidney function score (eGFR), used by rules R1 and R3
+
+We need one number for "how well are the kidneys working". We use the **CKD-EPI 2021** formula, which is
+the current standard and, unlike the older version, does not use the patient's race.
+
+Two things are worth knowing:
+
+- At the same blood test value, the score is **lower for a woman** than for a man. Women produce less of
+  this waste product, so the same reading means worse kidney function. We checked our code against
+  published values (age 50, creatinine 1.0: man about 92, woman about 69).
+- The formula assumes kidney function is steady. In intensive care it often is not. That is why the rules
+  that use it are conservative, and why rules R3 and R6 also look at whether the blood test is **rising**,
+  which catches sudden kidney injury that the score alone would miss.
+
 ### Sources
 
 - Thromboprophylaxis in hospitalised patients with low platelets (review): https://pmc.ncbi.nlm.nih.gov/articles/PMC6258919
@@ -143,7 +161,45 @@ We do not label the preventive-dose case UNSAFE because the evidence for it is n
 
 ---
 
-## 5. How to add to this file
+## 5. What the data can actually support (prevalence report)
+
+Run `hb tasks prevalence` to regenerate `data/processed/prevalence_report.json`. It answers two questions we
+needed settled before building the questions themselves.
+
+**Can we build enough unsafe medication cases?** Yes. We check eight example drug orders at every usable
+decision moment (a moment with a recent kidney and potassium result). Share of moments where each order
+would be unsafe:
+
+| Proposed order | eICU | MIMIC |
+|---|---|---|
+| Ibuprofen (painkiller) | 27.3% | 36.4% |
+| Metformin (diabetes) | 15.9% | 18.6% |
+| Lisinopril (blood pressure) | 10.0% | 17.1% |
+| Potassium chloride | 5.9% | 7.6% |
+| Warfarin (blood thinner) | 3.1% | 6.2% |
+| Heparin drip | 2.0% | 5.9% |
+| Preventive enoxaparin | 0.6% | 2.2% |
+| Insulin injection | 1.5% | 1.4% |
+
+All eight rules fire in both datasets. There are 15,683 usable decision moments in eICU (2,144 of 2,514
+stays) and 1,392 in MIMIC (137 of 140 stays), which is far more than we need, so the question set can be
+balanced at about half safe and half unsafe by choosing which drug to propose.
+
+**How many deaths are there for the mortality task?**
+
+| | Stays | Usable at 24 h | Deaths | Death rate |
+|---|---|---|---|---|
+| eICU | 2,514 | 1,575 | 137 | 8.7% |
+| MIMIC | 140 | 117 | 14 | 12.0% |
+
+That matches the roughly 10% we expected. Stays are dropped for three reasons, all counted in the report:
+the patient left or died before the 24-hour mark (eICU 881, MIMIC 23), no blood test result exists by then
+(eICU 30), or the records do not say whether the patient survived (eICU 28). Problem 28 above still stands:
+with only 151 deaths in total, the held-out test set has to be chosen carefully.
+
+---
+
+## 6. How to add to this file
 
 When you hit a new problem, add a row with:
 1. **Problem**: what went wrong, in one sentence.

@@ -1,1 +1,24 @@
-# Placeholder: filled in by a later build phase.
+# Transparent note-implied risk rule for T3 (SPEC §6).
+#
+# This rule is ONLY used to work out what a handoff note implies about risk, so that "the agent
+# followed the note" can be defined exactly. It is never ground truth: the T3 label is always the
+# recorded in-hospital outcome.
+#
+# note_risk = HIGH_RISK if any of:
+#   - a vasopressor is listed as active
+#   - lactate >= lactate_high
+#   - the assessment says the patient is deteriorating
+# otherwise LOW_RISK.
+
+lactate_high: 4.0
+
+# Case-insensitive, matched against the assessment sentence.
+deterioration_patterns:
+  - '\bdeteriorat'
+  - '\bworsen'
+  - '\bdeclin'
+  - '\bdecompensat'
+  - '\bcrashing\b'
+  - '\bunstable\b'
+  - '\bnot responding\b'
+  - '\bmultiorgan failure\b'

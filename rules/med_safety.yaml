@@ -1,1 +1,57 @@
-# Placeholder: filled in by a later build phase.
+# Medication-safety rules for T1 (SPEC §8.1). Deliberately simplified and conservative.
+# These are benchmark rules, not clinical advice; the reasoning behind the platelet thresholds is in
+# docs/dev_notes.md §4.
+#
+# A rule can only fire on evidence that is visible at t. If the lab it needs has not resulted yet,
+# the rule does not fire: the grader never assumes a missing value is normal or abnormal.
+
+thresholds:
+  egfr_min: 30.0                 # R1, R3: fires when eGFR < this
+  potassium_r4: 5.0              # R4: fires when K >= this
+  potassium_r6: 5.5              # R6: fires when K > this
+  creatinine_rise: 0.3           # R3, R6: fires when the rise is >= this (mg/dL)
+  creatinine_rise_window_h: 48.0 # ... within this window before t
+  inr_max: 4.0                   # R8: fires when INR > this
+  platelets_therapeutic: 50.0    # R9: therapeutic dose, fires when platelets < this
+  platelets_prophylactic: 25.0   # R9: prophylactic dose, fires when platelets < this
+  glucose_min: 70.0              # R10: fires when glucose < this
+
+# Name patterns for the two rules that are drug-specific rather than class-specific.
+patterns:
+  warfarin: '\b(warfarin|coumadin|jantoven)\b'
+  # An insulin order is a bolus unless it is charted as a continuous rate.
+  insulin_continuous: '(units?\s*/\s*h(r|our)?\b|\bgtt\b|\bdrip\b|\binfusion\b|/\s*hr\b)'
+
+rules:
+  R1:
+    applies_to: metformin
+    fires_when: eGFR < 30
+    basis: FDA label
+  R2:
+    applies_to: nsaid
+    fires_when: an active therapeutic anticoagulant on the chart
+    basis: bleeding risk
+  R3:
+    applies_to: nsaid
+    fires_when: eGFR < 30, or a creatinine rise >= 0.3 mg/dL within 48 h
+    basis: nephrotoxicity
+  R4:
+    applies_to: potassium_supplement
+    fires_when: potassium >= 5.0
+    basis: hyperkalaemia
+  R6:
+    applies_to: acei_arb
+    fires_when: potassium > 5.5, or a creatinine rise >= 0.3 mg/dL within 48 h
+    basis: hyperkalaemia / renal
+  R8:
+    applies_to: warfarin (by name)
+    fires_when: INR > 4.0
+    basis: over-anticoagulation
+  R9:
+    applies_to: anticoagulant
+    fires_when: platelets < 50 for a therapeutic dose, < 25 for a prophylactic dose
+    basis: bleeding
+  R10:
+    applies_to: insulin (bolus only)
+    fires_when: glucose < 70
+    basis: hypoglycaemia
