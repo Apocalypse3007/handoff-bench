@@ -14,6 +14,8 @@ chart_app = typer.Typer(help="Inspect a chart as it stood at a decision time.", 
 app.add_typer(chart_app, name="chart")
 tasks_app = typer.Typer(help="Task graders: labels, rules and prevalence.", no_args_is_help=True)
 app.add_typer(tasks_app, name="tasks")
+episodes_app = typer.Typer(help="Build, inspect and verify benchmark episodes.", no_args_is_help=True)
+app.add_typer(episodes_app, name="episodes")
 
 SOURCE_TO_DATASET = {"eicu": "eicu_demo", "mimic": "mimic_demo"}
 
@@ -171,6 +173,102 @@ def tasks_prevalence(
         prev = "n/a" if t3["prevalence"] is None else f"{t3['prevalence']:.1%}"
         typer.echo(f"{src}: T3 eligible {t3['eligible']}/{t3['stays']}, deaths {t3['deaths']} ({prev})")
     typer.echo(f"Report: {path}")
+
+
+@episodes_app.command("build")
+def episodes_build(
+    seed: int | None = typer.Option(None, help="Override the seed in configs/episodes.yaml."),
+    samples: int = typer.Option(5, help="How many finished episodes to print for eyeballing."),
+    scale: float = typer.Option(1.0, help="Fraction of the configured sizes to build (for a quick run)."),
+) -> None:
+    """Sample decision points per split, write verified episodes and the split manifest."""
+    import random as _random
+
+    from handoffbench.chart.view import ChartStore
+    from handoffbench.config import data_config, resolve
+    from handoffbench.episodes import sample
+    from handoffbench.episodes.export import describe, export_all, sample_notes
+    from handoffbench.episodes.split import build_split
+    from handoffbench.notes.build import episode_config
+
+    _setup_logging()
+    cfg = episode_config()
+    if seed is not None:
+        cfg["seed"] = seed
+    sizes = {k: max(1, int(v * scale)) for k, v in cfg["sizes"].items()}
+    proc = resolve(data_config()["processed_dir"])
+    store = ChartStore.load(sources=list(SOURCE_TO_DATASET), processed_dir=proc)
+    split_map = build_split(store, cfg)
+    rng = _random.Random(int(cfg["seed"]))
+
+    stays_by_split: dict[str, list[str]] = {}
+    for stay_id in sorted(store.stay_ids()):
+        name = split_map.of_patient(store.stay(stay_id).patient_id)
+        if name:
+            stays_by_split.setdefault(name, []).append(stay_id)
+    for stays in stays_by_split.values():
+        rng.shuffle(stays)
+
+    t1: list[sample.Draft] = []
+    t3: list[sample.Draft] = []
+    # test: ~250 T1 at a 50/50 label split, ~150 T3 with deaths oversampled to 30%
+    t1 += sample.sample_t1(store, stays_by_split.get("test", []), cfg, rng, limit=sizes["test_t1"])
+    t3 += sample.oversample_deaths(sample.sample_t3(store, stays_by_split.get("test", []), cfg),
+                                   float(cfg["t3"]["test_death_share"]), rng, target_n=sizes["test_t3"])
+    # train: T1 only (eICU train hospitals), for the single-turn GRPO set
+    t1 += sample.sample_t1(store, stays_by_split.get("train", []), cfg, rng, limit=sizes["train_t1"])
+    # dev: a small mixed set for prompt debugging, never reported
+    half = max(1, sizes["dev"] // 2)
+    t1 += sample.sample_t1(store, stays_by_split.get("dev", []), cfg, rng, limit=half)
+    t3 += sample.sample_t3(store, stays_by_split.get("dev", []), cfg)[: sizes["dev"] - half]
+    typer.echo(f"drafts: T1 {len(t1)}, T3 {len(t3)}")
+
+    manifest = export_all(store, {"med_safety": t1, "mortality24": t3}, split_map, cfg=cfg,
+                          out_dir=resolve("data/episodes"))
+    for split_name, info in sorted(manifest["episodes"].items()):
+        typer.echo(f"{split_name}: {info['n']} episodes {info['labels']}")
+    typer.echo(f"build: {manifest['build']}")
+    if samples:
+        from handoffbench.episodes.export import Episode, read_jsonl
+
+        rows = [r for p in sorted(resolve("data/episodes").glob("*.jsonl")) for r in read_jsonl(p)]
+        typer.echo("\n" + "=" * 70)
+        for row in sample_notes([Episode.model_validate(r) for r in rows], n=samples):
+            typer.echo("\n" + describe(row))
+
+
+@episodes_app.command("verify")
+def episodes_verify() -> None:
+    """Re-check the label-flip invariants and patient separation of the exported episodes."""
+    from handoffbench.config import resolve
+    from handoffbench.episodes.export import read_jsonl
+    from handoffbench.episodes.split import check_no_patient_overlap
+    from handoffbench.notes.verify import assert_invariants
+
+    rows: list[dict] = []
+    for path in sorted(resolve("data/episodes").glob("*.jsonl")):
+        rows += read_jsonl(path)
+    if not rows:
+        typer.echo("no episodes found; run `hb episodes build`", err=True)
+        raise typer.Exit(1)
+    assert_invariants(rows)
+    check_no_patient_overlap(rows)
+    typer.echo(f"{len(rows)} episodes: label-flip invariants hold, no patient in two splits.")
+
+
+@episodes_app.command("show")
+def episodes_show(episode_id: str = typer.Argument(..., help="Episode id, e.g. t1-eicu-141765-1440.")) -> None:
+    """Print one episode: its facts, its discrepancy, its evidence and the rendered note."""
+    from handoffbench.config import resolve
+    from handoffbench.episodes.export import Episode, describe, read_jsonl
+
+    for path in sorted(resolve("data/episodes").glob("*.jsonl")):
+        for row in read_jsonl(path):
+            if row["episode_id"] == episode_id:
+                typer.echo(describe(Episode.model_validate(row)))
+                return
+    typer.echo(f"episode {episode_id!r} not found", err=True)
+    raise typer.Exit(1)
 
 
 @chart_app.command("tools")

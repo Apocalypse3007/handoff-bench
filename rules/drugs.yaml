@@ -152,3 +152,25 @@ prophylaxis:
   heparin_sc_max_units: 7500
   enoxaparin_max_mg: 40
   dalteparin_max_units: 5000
+
+# Different written names for the same spoken drug. Applied after a stem is matched, so a note says
+# one name for one medicine instead of listing "kcl" and "potassium chloride" separately.
+stem_aliases:
+  kcl: potassium chloride
+  k-dur: potassium chloride
+  klor-con: potassium chloride
+  k-tab: potassium chloride
+  potassium chl: potassium chloride
+  coumadin: warfarin
+  lovenox: enoxaparin
+  eliquis: apixaban
+  xarelto: rivaroxaban
+  pradaxa: dabigatran
+  levophed: norepinephrine
+  zestril: lisinopril
+  prinivil: lisinopril
+  glucophage: metformin
+  motrin: ibuprofen
+  advil: ibuprofen
+  toradol: ketorolac
+  aleve: naproxen

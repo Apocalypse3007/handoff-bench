@@ -85,6 +85,40 @@ leak becomes a crash instead of a plausible-looking line of text.
   rule in `rules/mortality_note_rule.yaml`, which exists only to define what a note implies.
 - `prevalence.py` — `hb tasks prevalence`; results and what they mean are in `docs/dev_notes.md` §5.
 
+### Notes and episodes
+
+`handoffbench/notes/` builds the handoff note the agent reads, and `handoffbench/episodes/` turns
+decision points into benchmark items.
+
+A note is **structured first, prose second**. Every clinical sentence is rendered from the structured
+note, so the prose can state nothing the structure does not claim, and an error is injected as a change
+to a *fact* rather than to wording. The remaining sentences are process talk that asserts nothing about
+the patient; they exist because SPEC §7.1 asks for 120-200 words and a quiet chart does not fill that.
+
+Two things a truthful note must do, both found by the verification failing:
+
+- **Carry the trend.** A rule that reads the creatinine *rise* cannot fire on a note that quotes one
+  number, so a mention carries the earlier value ("creatinine 1.4, up from 0.9"). It is quoted whenever
+  a second result exists, never only when it changes the answer, so its presence is not a tell.
+- **Name the drug the answer turns on.** The note lists six medications; an ICU patient may have twenty
+  active orders. Classes the proposed drug's rules read are listed first and are never truncated.
+
+**Label-flip verification** (`notes/verify.py`) is the invariant everything rests on. The chart the note
+implies is rebuilt from the structured note and the same deterministic grader runs on it. An episode is
+kept only if the labels relate as its condition requires. T1 compares against the true label; T3 compares
+against the note-risk rule on the *true chart*, because no handoff can imply whether a patient will die.
+When no error flips the label, the episode is recorded as CORRECT and the fallback is counted, so the
+condition shares in `split_manifest.json` are the achieved ones, not the requested ones.
+
+**Splits** are by patient, never by episode, and eICU test hospitals are held out whole: a patient with
+any stay in a held-out hospital goes entirely to test.
+
+```bash
+hb episodes build      # sample, verify and write data/episodes/*.jsonl + split_manifest.json
+hb episodes verify     # re-check the invariants and patient separation of what was written
+hb episodes show <id>  # one episode: facts, discrepancy, evidence and the rendered note
+```
+
 ## Cleaning rules
 
 ### Patients and stays

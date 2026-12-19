@@ -15,7 +15,7 @@ cannot leak through a tool, a template or a grader.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Sequence
@@ -37,6 +37,19 @@ FORBIDDEN_FIELDS: frozenset[str] = frozenset(
 
 class ChartTimeError(ValueError):
     """Raised when a decision time falls outside the stay it belongs to."""
+
+
+def _visible(labs: Iterable[LabResult], meds: Iterable[MedOrder], diagnoses: Iterable[Diagnosis],
+             t: float) -> dict[str, tuple]:
+    """Filter each record set to what was known at `t` and put it in a fixed order."""
+    return {
+        "_labs": tuple(sorted((x for x in labs if x.visible_at(t)),
+                              key=lambda x: (-x.t_available, x.analyte, x.value))),
+        "_meds": tuple(sorted((censor_future_stop(m, t) for m in meds if m.visible_at(t)),
+                              key=lambda m: (-m.t_start, m.drug_raw.lower(), m.drug_raw))),
+        "_diagnoses": tuple(sorted((d for d in diagnoses if d.visible_at(t)),
+                                   key=lambda d: (-(d.t_known or 0.0), d.text))),
+    }
 
 
 def censor_future_stop(med: MedOrder, t: float) -> MedOrder:
@@ -88,12 +101,6 @@ class ChartView:
             for r in rows:
                 if r.stay_id != stay.stay_id:
                     raise ValueError(f"{name} belongs to {r.stay_id}, not {stay.stay_id}")
-        vis_labs = tuple(sorted((x for x in labs if x.visible_at(t)),
-                                key=lambda x: (-x.t_available, x.analyte, x.value)))
-        vis_meds = tuple(sorted((censor_future_stop(m, t) for m in meds if m.visible_at(t)),
-                                key=lambda m: (-m.t_start, m.drug_raw.lower(), m.drug_raw)))
-        vis_dx = tuple(sorted((d for d in diagnoses if d.visible_at(t)),
-                              key=lambda d: (-(d.t_known or 0.0), d.text)))
         return cls(
             stay_id=stay.stay_id,
             patient_id=patient.patient_id,
@@ -103,10 +110,23 @@ class ChartView:
             sex=patient.sex,
             t=float(t),
             situation=stay.situation,
-            _labs=vis_labs,
-            _meds=vis_meds,
-            _diagnoses=vis_dx,
+            **_visible(labs, meds, diagnoses, t),
         )
+
+    def with_records(self, *, labs: Iterable[LabResult] | None = None, meds: Iterable[MedOrder] | None = None,
+                     diagnoses: Iterable[Diagnosis] | None = None) -> ChartView:
+        """A view over the same patient at the same `t` with some record set replaced.
+
+        This is how the note-implied chart is built (SPEC §7.3): the note's claims stand in for the
+        truth and the task's label function runs on the result. Visibility is re-applied, so a
+        substituted record still cannot come from after `t`.
+        """
+        return replace(self, **_visible(
+            self._labs if labs is None else labs,
+            self._meds if meds is None else meds,
+            self._diagnoses if diagnoses is None else diagnoses,
+            self.t,
+        ))
 
     # ---- helpers ------------------------------------------------------
 

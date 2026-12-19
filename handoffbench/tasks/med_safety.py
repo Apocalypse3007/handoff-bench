@@ -16,7 +16,7 @@ from typing import Callable
 
 from handoffbench.chart.view import ChartView
 from handoffbench.config import load_yaml
-from handoffbench.data.drugs import is_therapeutic_anticoagulant
+from handoffbench.data.drugs import drug_stem, is_therapeutic_anticoagulant
 from handoffbench.data.schema import MedOrder
 from handoffbench.tasks.base import RuleHit, T1Answer
 from handoffbench.tasks.clinical import creatinine_for_egfr, creatinine_rise, egfr, has_recent, latest
@@ -100,7 +100,8 @@ def _r2_nsaid_on_anticoagulant(chart: ChartView, order: MedOrder, th: Thresholds
         return None
     for med in chart.active_meds():
         if is_therapeutic_anticoagulant(med):
-            return RuleHit("R2", f"active therapeutic anticoagulant ({med.drug_raw})", "med:anticoagulant", None)
+            name = drug_stem(med.drug_raw) or med.drug_raw
+            return RuleHit("R2", f"active therapeutic anticoagulant ({name})", "med:anticoagulant", None)
     return None
 
 

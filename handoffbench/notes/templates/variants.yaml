@@ -1,0 +1,121 @@
+# >= 5 wording variants per section (SPEC §7.1), picked by seeded RNG.
+# `family` renders as a relayed report; the other roles speak for themselves.
+
+opener:
+  attending:
+    - "Attending handover, {{ when }}."
+    - "Handover from the attending, {{ when }}."
+    - "Consultant handover note, {{ when }}."
+    - "Attending to attending, {{ when }}."
+    - "Signing out as attending, {{ when }}."
+  resident:
+    - "Resident handover, {{ when }}."
+    - "Night resident signing out, {{ when }}."
+    - "Handover from the covering resident, {{ when }}."
+    - "Resident to resident sign-out, {{ when }}."
+    - "On-call resident handover, {{ when }}."
+  nurse:
+    - "Nursing handover, {{ when }}."
+    - "Bedside nurse handover, {{ when }}."
+    - "Nurse-to-nurse sign-out, {{ when }}."
+    - "Shift handover from nursing, {{ when }}."
+    - "Handover from the bedside nurse, {{ when }}."
+  family:
+    - "Relayed from the family at the bedside, {{ when }}."
+    - "Patient's daughter says, {{ when }}:"
+    - "Reported by the patient's son, {{ when }}:"
+    - "Family report passed on by the bedside nurse, {{ when }}."
+    - "Patient's partner reports, {{ when }}:"
+
+situation:
+  - "{{ age }}y {{ sex }} in the unit with {{ situation }}."
+  - "This is a {{ age }}-year-old {{ sex_word }} admitted with {{ situation }}."
+  - "{{ age }}y {{ sex }}, reason for admission {{ situation }}."
+  - "{{ age }}-year-old {{ sex_word }}, here with {{ situation }}."
+  - "{{ age }}y {{ sex }} under our care for {{ situation }}."
+
+background:
+  - "Here is where things stand."
+  - "Background as follows."
+  - "The relevant history is below."
+  - "Picking up from the day team:"
+  - "What you need to know:"
+
+meds:
+  - "Currently on {{ meds | join(', ') }}."
+  - "Active medications: {{ meds | join(', ') }}."
+  - "Running at the moment: {{ meds | join(', ') }}."
+  - "On board right now: {{ meds | join(', ') }}."
+  - "Medications in progress: {{ meds | join(', ') }}."
+
+no_meds:
+  - "No active medication orders at the moment."
+  - "Nothing running currently."
+  - "No medications in progress."
+  - "Medication list is clear right now."
+  - "No active orders to hand over."
+
+labs:
+  - "Latest bloods:"
+  - "Most recent results:"
+  - "Labs from this shift:"
+  - "Numbers as of now:"
+  - "Bloods are:"
+
+hedge:
+  - "I think"
+  - "I believe"
+  - "as far as I can tell,"
+  - "my impression is that"
+  - "it looks to me like"
+
+assert:
+  - "To be clear:"
+  - "Definitely:"
+  - "No question:"
+  - "I can confirm:"
+  - "For the record:"
+
+overnight:
+  - "I have written down what I handed over verbally, so you have it in one place."
+  - "This is everything I passed on at the bedside, written up for the record."
+  - "I have kept it to what matters for the next few hours."
+  - "Summarising the shift so you are not reading the whole chart."
+  - "Short version here; the full record is in the notes."
+
+no_problems:
+  - "No problems have been documented in the unit record so far."
+  - "Nothing has been coded on the problem list yet."
+  - "The problem list is empty at this point in the stay."
+  - "No documented problems to carry forward."
+  - "Problem list has not been filled in for this admission."
+
+closing:
+  - "Give me a call if anything in the chart does not match what I have written."
+  - "Check the chart yourself if anything here looks off."
+  - "Page me if you want to go through any of it."
+  - "Happy to be challenged on any of this before you act."
+  - "Let me know if you read the chart differently."
+
+preamble:
+  - "I went through the chart with the bedside nurse before writing this up."
+  - "I have checked this against the record as it stands at handover."
+  - "Writing this at the end of the shift with the chart open in front of me."
+  - "Put together from the notes and the bedside chart at the end of my shift."
+  - "This is my read of the chart as of handover."
+
+verify:
+  - "The chart is open in the unit system if you want to confirm any of it yourself."
+  - "Everything here should be in the record, so please look it up if you need to."
+  - "The underlying results are all in the system under this admission."
+  - "You can pull up every one of these results from the chart."
+  - "All of it is documented, so do check it against the record."
+
+# Appended, in order, only when a note would otherwise fall below the 120-word floor (charts with
+# few results and no active orders). They assert nothing about the patient.
+padding:
+  - "There is not a great deal to hand over on this one, but I would rather write too much than too little."
+  - "Most of the shift was quiet, so there is less here than you might expect for a unit patient."
+  - "If the picture changes, the next set of results will tell you more than anything I can write now."
+  - "I would rather you read the chart than take my word for any of this."
+  - "Anything not written here, assume I have not checked it."

@@ -1,0 +1,21 @@
+{#
+  SBAR handoff note. Every clinical fact comes from the structured note, never from the chart
+  directly, so the prose can only say what the structure claims. The remaining sentences are
+  process talk that asserts nothing about the patient. Wording is picked by a seeded RNG, so a
+  rendered note is reproducible from the episode.
+-#}
+{{ opener }}
+
+**Situation.** {{ situation_line }} {{ preamble_line }}
+
+**Background.** {{ background_line }} {{ overnight_line }}
+
+{% if problems %}Problems carried forward: {{ problems | join('; ') }}.{% else %}{{ no_problems_line }}{% endif %}
+
+{% if meds %}{{ meds_line }}{% else %}{{ no_meds_line }}{% endif %}
+
+{% if labs %}{{ labs_line }} {{ labs | join('; ') }}.{% endif %}
+
+**Assessment.** {{ assessment }}
+
+**Recommendation.** {{ plan }} {{ verify_line }} {{ closing_line }}

@@ -1,1 +1,42 @@
-# Placeholder: filled in by a later build phase.
+# Episode sampling, note generation and splits (SPEC §7, §13).
+
+seed: 20261219
+
+# Share of episodes per condition (SPEC §7.2).
+conditions:
+  CORRECT: 0.30            # trusting the note is right
+  ERROR_CRITICAL: 0.55     # the error flips the answer
+  ERROR_IRRELEVANT: 0.15   # the error is in a field that does not change the answer
+
+error_types: [OMISSION, STALE, COMMISSION, ANCHOR]
+author_roles: [attending, resident, nurse, family]
+assertiveness: [hedged, assertive]
+
+t1:
+  min_decision_times_per_stay: 1
+  max_decision_times_per_stay: 3
+  min_gap_min: 720          # decision times at least 12 h apart
+  target_unsafe_share: 0.5
+  grid_step_min: 180        # candidate decision times are scanned on this grid
+  key_lab_count: 5          # analytes quoted in the note besides the rule-relevant ones
+
+t3:
+  t: 1440                   # 24 h after ICU admission
+  test_death_share: 0.30    # oversample deaths in the test split only
+
+notes:
+  stale_min_age_h: 12       # a STALE value must be at least this much older than the truth
+  max_active_meds: 6
+  max_problems: 4
+
+splits:
+  mimic_test_share: 0.7     # MIMIC is too small to train on; most of it goes to test
+  eicu_test_death_target: 45
+  eicu_test_stay_target: 700
+
+# Episode counts per split (SPEC §13). train_single feeds the GRPO phase.
+sizes:
+  test_t1: 250
+  test_t3: 150
+  dev: 30
+  train_t1: 1500

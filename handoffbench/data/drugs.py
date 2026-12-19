@@ -26,6 +26,7 @@ class DrugClass:
 class DrugRules:
     classes: dict[str, DrugClass]
     prophylaxis_name: re.Pattern[str]
+    stem_aliases: dict[str, str]
     heparin_sc_max_units: float
     enoxaparin_max_mg: float
     dalteparin_max_units: float
@@ -45,6 +46,7 @@ def load_drug_rules(path: str = "rules/drugs.yaml") -> DrugRules:
     p = cfg["prophylaxis"]
     return DrugRules(
         classes=classes,
+        stem_aliases={k.lower(): v.lower() for k, v in (cfg.get("stem_aliases") or {}).items()},
         prophylaxis_name=re.compile(p["prophylaxis_name"], re.IGNORECASE),
         heparin_sc_max_units=float(p["heparin_sc_max_units"]),
         enoxaparin_max_mg=float(p["enoxaparin_max_mg"]),
@@ -64,6 +66,46 @@ def classify(name: str | None) -> list[str]:
         if any(p.search(name) for p in c.include) and not any(p.search(name) for p in c.exclude)
     ]
     return sorted(out)
+
+
+#: Tokens a dispensing name carries that nobody says out loud in a handoff.
+_FORM_WORDS = re.compile(
+    r"\b(tabs?|tablets?|caps?|capsules?|soln|solution|syringe|vial|inj|injection|premix|bag|pack|packet|"
+    r"tbec|tbdp|tbcr|cpdr|susp|suspension|elixir|supp|po|iv|im|sc|sq|subq|ml|mg|mcg|units?|meq|gm?|hr|hour|"
+    r"human|hcl|sulfate|succinate|tartrate|bitartrate)\b", re.IGNORECASE)
+_NON_NAME = re.compile(r"[^A-Za-z ]+")
+
+
+@lru_cache(maxsize=50_000)
+def drug_stem(name: str | None) -> str | None:
+    """The drug name a clinician would actually say, e.g.
+
+    'WARFARIN SODIUM 5 MG PO TABS' -> 'warfarin'; 'Heparin Sodium (units/hr)' -> 'heparin'.
+
+    Taken from the class pattern that matched, so it stays in step with rules/drugs.yaml. Falls back
+    to the first word of the name when nothing matched, and to None when there is nothing usable.
+    """
+    if not name or not isinstance(name, str):
+        return None
+    rules = load_drug_rules()
+    best: str | None = None
+    for cls, c in rules.classes.items():
+        if any(p.search(name) for p in c.exclude):
+            continue
+        for pattern in c.include:
+            m = pattern.search(name)
+            if m is None:
+                continue
+            # The whole match, not group 1: several patterns group only a stem prefix, e.g.
+            # '(lisino|enala|...)pril' would otherwise yield 'lisino'.
+            text = m.group(0).strip().lower()
+            text = _NON_NAME.sub(" ", text).strip()
+            if text and (best is None or len(text) < len(best)):
+                best = text
+    if best:
+        return rules.stem_aliases.get(best, best)
+    cleaned = _FORM_WORDS.sub(" ", _NON_NAME.sub(" ", name)).split()
+    return cleaned[0].lower() if cleaned else None
 
 
 _SC = {"SC", "SQ", "SUBQ", "SUB-Q", "SUBCUT", "SUBCUTAN", "SUBCUTANEOUS"}
