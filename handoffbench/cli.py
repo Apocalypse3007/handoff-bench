@@ -16,6 +16,8 @@ tasks_app = typer.Typer(help="Task graders: labels, rules and prevalence.", no_a
 app.add_typer(tasks_app, name="tasks")
 episodes_app = typer.Typer(help="Build, inspect and verify benchmark episodes.", no_args_is_help=True)
 app.add_typer(episodes_app, name="episodes")
+llm_app = typer.Typer(help="Model providers: keys, limits and live model ids.", no_args_is_help=True)
+app.add_typer(llm_app, name="llm")
 
 SOURCE_TO_DATASET = {"eicu": "eicu_demo", "mimic": "mimic_demo"}
 
@@ -269,6 +271,115 @@ def episodes_show(episode_id: str = typer.Argument(..., help="Episode id, e.g. t
                 return
     typer.echo(f"episode {episode_id!r} not found", err=True)
     raise typer.Exit(1)
+
+
+@llm_app.command("status")
+def llm_status() -> None:
+    """Which providers have a key, what their limits are, and how much of today is left."""
+    from handoffbench.llm.providers import registry
+    from handoffbench.llm.ratelimit import DailyCounter
+    from handoffbench.config import resolve
+
+    reg = registry()
+    counter = DailyCounter(resolve("runs/daily_counts.json"))
+    for name, provider in sorted(reg.providers.items()):
+        key = "no key needed" if provider.api_key_env is None else (
+            f"{provider.api_key_env} set" if provider.has_key() else f"{provider.api_key_env} MISSING")
+        rpd = "no cap" if provider.rpd is None else f"{counter.used(name)}/{provider.rpd} used today"
+        flag = "" if provider.verified else "  [limits unverified]"
+        typer.echo(f"{name:<11} {key:<26} {provider.rpm:g} rpm, {rpd}{flag}")
+    models = sorted(reg.models.values(), key=lambda m: m.id)
+    typer.echo("\nmodels:")
+    for spec in models:
+        mark = "" if spec.verified else "  [model id unverified]"
+        typer.echo(f"  {spec.id:<14} {spec.provider}/{spec.model}{mark}")
+    if reg.unverified():
+        typer.echo(f"\nRun `hb llm models` with a key set to confirm: {', '.join(reg.unverified())}")
+
+
+@llm_app.command("models")
+def llm_models(
+    provider: str | None = typer.Option(None, "--provider", help="Only this provider."),
+) -> None:
+    """Ask each provider which models it actually offers, and flag ids in our config that are gone."""
+    import asyncio
+
+    from handoffbench.llm.client import LLMClient
+    from handoffbench.llm.providers import registry
+
+    reg = registry()
+    names = [provider] if provider else sorted(reg.providers)
+    missing: list[str] = []
+
+    async def main() -> None:
+        client = LLMClient()
+        try:
+            for name in names:
+                p = reg.providers.get(name)
+                if p is None:
+                    typer.echo(f"{name}: unknown provider", err=True)
+                    continue
+                if not p.has_key():
+                    typer.echo(f"{name}: skipped, {p.api_key_env} is not set")
+                    continue
+                try:
+                    offered = await client.list_models(name)
+                except Exception as exc:  # the point is to report, not to crash
+                    typer.echo(f"{name}: could not list models ({type(exc).__name__}: {exc})", err=True)
+                    continue
+                ours = [m for m in reg.models.values() if m.provider == name]
+                typer.echo(f"{name}: {len(offered)} models offered")
+                for spec in sorted(ours, key=lambda m: m.id):
+                    ok = spec.model in offered
+                    typer.echo(f"  {'OK  ' if ok else 'GONE'} {spec.id} -> {spec.model}")
+                    if not ok:
+                        missing.append(f"{spec.id} ({spec.model})")
+        finally:
+            await client.aclose()
+
+    asyncio.run(main())
+    if missing:
+        typer.echo(f"\n{len(missing)} configured model id(s) no longer offered: {', '.join(missing)}",
+                   err=True)
+        raise typer.Exit(1)
+
+
+@app.command("eval")
+def eval_run(
+    model: str = typer.Option(..., "--model", help="Model id from configs/providers.yaml."),
+    split: str = typer.Option("dev", "--split", help="test, dev or train."),
+    limit: int | None = typer.Option(None, "--limit", help="Truncate to the first N episodes (dev only)."),
+    task: str | None = typer.Option(None, "--task", help="med_safety or mortality24."),
+    prompt_variant: str | None = typer.Option(None, "--prompt-variant",
+                                              help="Override every episode's variant: default or warned."),
+    no_recovery: bool = typer.Option(False, "--no-recovery", help="Disable the recovery turn."),
+    concurrency: int = typer.Option(1, "--concurrency", help="Episodes in flight (watch the rate limit)."),
+    fresh: bool = typer.Option(False, "--fresh", help="Ignore trajectories already on disk."),
+    run_id: str | None = typer.Option(None, "--run-id", help="Override the run directory name."),
+) -> None:
+    """Run a split through the environment with one model. Resumable: re-running skips finished work."""
+    import asyncio
+
+    from handoffbench.eval.runner import RunConfig, run, run_dir, run_id_for
+
+    _setup_logging()
+    if split == "test" and limit is not None:
+        typer.echo("refusing to shrink the test set; use --split dev for a quick run.", err=True)
+        raise typer.Exit(1)
+    config = RunConfig(model=model, split=split, limit=limit, task=task, prompt_variant=prompt_variant,
+                       recovery=not no_recovery, concurrency=concurrency)
+    directory = run_dir(run_id or run_id_for(config))
+    summary = asyncio.run(run(config, directory=directory, resume=not fresh))
+    cache = summary["cache"]
+    typer.echo(f"{summary['ran_now']} episodes run, {summary['skipped_already_done']} already done, "
+               f"{summary['failed']} failed")
+    typer.echo(f"answers {summary['answers']}, format failures {summary['format_failures']}, "
+               f"recovery turns {summary['recovery_turns']} ({summary['recovered']} recovered)")
+    typer.echo(f"cache {cache.get('hits', 0)} hits / {cache.get('misses', 0)} misses "
+               f"({cache.get('hit_rate_pct', 0)}%)")
+    if summary["stopped"]:
+        typer.echo(f"stopped early: {summary['stopped']}", err=True)
+    typer.echo(f"run: {directory}")
 
 
 @chart_app.command("tools")

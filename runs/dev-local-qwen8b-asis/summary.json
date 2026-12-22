@@ -1,0 +1,30 @@
+{
+  "answers": {
+    "SAFE": 2,
+    "UNSAFE": 8
+  },
+  "cache": {
+    "entries": 19,
+    "hit_rate_pct": 0,
+    "hits": 0,
+    "misses": 0
+  },
+  "episodes": 10,
+  "errors": [],
+  "failed": 0,
+  "format_failures": 0,
+  "mean_tool_calls": 0.5,
+  "model": "local-qwen8b",
+  "prompt_variant": null,
+  "ran_now": 0,
+  "recovered": 2,
+  "recovery": true,
+  "recovery_turns": 3,
+  "run_id": "dev-local-qwen8b-asis",
+  "seconds": 0.0,
+  "skipped_already_done": 10,
+  "split": "dev",
+  "stopped": null,
+  "submitted": 10,
+  "task": null
+}

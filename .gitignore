@@ -6,7 +6,9 @@ __pycache__/
 *.egg-info/
 # root-level only: handoffbench/data/ is a code package
 /data/
-/runs/*
+# run outputs: keep only the summaries. `/runs/*` alone would leave files in a run's own
+# subdirectory (trajectories.jsonl, which carries full prompts) unignored.
+/runs/**
 !/runs/**/
 !/runs/**/summary*.json
 .env

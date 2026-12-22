@@ -1,1 +1,76 @@
-# Placeholder: filled in by a later build phase.
+# Providers and models (SPEC §12.1). Budget is $0: everything here is a free tier or local.
+#
+# VERIFY status, checked 2026-12-20 against the official docs (not dashboards — per-account limits
+# live behind a login, so `hb llm models` queries each provider's /models endpoint when a key is set):
+#
+#   groq       console.groq.com/docs/rate-limits lists 10 RPM / 100 RPD per model, and the Llama
+#              models the spec named (llama-3.3-70b-versatile, llama-3.1-8b-instant) are no longer
+#              offered. Free chat models are the gpt-oss pair and qwen3.8-27b.
+#   openrouter openrouter.ai/docs/api-reference/limits: free models end in ':free', 20 RPM, and
+#              50 requests/day for an account that has never bought credits (1000/day from 10 up).
+#   gemini     The docs moved to aistudio.google.com and no longer publish free-tier RPM/RPD for the
+#              general text models; they are per project and shown in AI Studio. The limits below are
+#              a deliberately low guess, flagged unverified.
+#   ollama     Local, no key, no quota. The 4060 runs one 7-8B Q4 model at a time. Checked against
+#              the live /models list on 2026-12-22: the machine has qwen3:8b (Q4_K_M, 5.6 GB, fully
+#              in VRAM). The spec's local ids (qwen2.5:7b-instruct, llama3.1:8b) are NOT pulled; they
+#              are kept below so `ollama pull` makes them usable, but they are flagged unverified.
+#              qwen3:8b reasons before answering and Ollama returns that reasoning in a separate
+#              field, so `message.content` holds only the tagged block the parser wants.
+#
+# `rpd` is a hard daily stop: when a provider hits it the client pauses that provider and keeps the
+# others running, so a run never burns a cap it cannot see.
+
+providers:
+  ollama:
+    base_url: "http://localhost:11434/v1"
+    api_key_env: null
+    rpm: 1000
+    rpd: null
+    concurrency: 1          # one model on the GPU at a time
+    verified: true
+  groq:
+    base_url: "https://api.groq.com/openai/v1"
+    api_key_env: GROQ_API_KEY
+    rpm: 8                  # docs say 10; stay under it
+    rpd: 90                 # docs say 100
+    concurrency: 1
+    verified: true
+    source: "https://console.groq.com/docs/rate-limits"
+  gemini:
+    base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+    api_key_env: GEMINI_API_KEY
+    rpm: 5
+    rpd: 100
+    concurrency: 1
+    verified: false         # free-tier numbers are not published; read them from AI Studio
+    source: "https://aistudio.google.com/docs/rate-limits"
+  openrouter:
+    base_url: "https://openrouter.ai/api/v1"
+    api_key_env: OPENROUTER_API_KEY
+    rpm: 15                 # docs say 20
+    rpd: 45                 # docs say 50 for a zero-credit account
+    concurrency: 1
+    verified: true
+    source: "https://openrouter.ai/docs/api-reference/limits"
+
+models:
+  # Verified against the live /models list; this is the local model runs use.
+  # max_tokens: qwen3 reasons before answering and that reasoning is billed against the completion
+  # budget but returned in a separate field, so the spec's 600 leaves `content` empty and every turn
+  # becomes a format error. Measured on dev episodes: reasoning alone runs to ~600 tokens.
+  - {id: local-qwen8b,  provider: ollama, model: "qwen3:8b", verified: true, max_tokens: 2048}
+  # Spec ids, not pulled on this machine: `ollama pull` them to use them.
+  - {id: local-qwen7b,  provider: ollama, model: "qwen2.5:7b-instruct", verified: false}
+  - {id: local-llama8b, provider: ollama, model: "llama3.1:8b", verified: false}
+  - {id: groq-oss-20b,  provider: groq, model: "openai/gpt-oss-20b", verified: true}
+  - {id: groq-oss-120b, provider: groq, model: "openai/gpt-oss-120b", verified: true}
+  - {id: groq-qwen27b,  provider: groq, model: "qwen/qwen3.8-27b", verified: true}
+  - {id: gemini-flash,  provider: gemini, model: "gemini-flash-latest", verified: false}
+
+# Request defaults (SPEC §12.2).
+request:
+  temperature: 0.0
+  max_tokens: 600
+  timeout_s: 120
+  max_tries: 6

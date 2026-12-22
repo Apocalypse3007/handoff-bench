@@ -119,6 +119,41 @@ hb episodes verify     # re-check the invariants and patient separation of what 
 hb episodes show <id>  # one episode: facts, discrepancy, evidence and the rendered note
 ```
 
+### Running a model (`env/`, `llm/`, `eval/runner.py`)
+
+An episode is a text loop. `HandoffEnv.reset()` builds the system prompt (task instruction, tool list,
+protocol, handoff note); `step(text)` parses one tagged block and answers it. A `<tool>` block runs the
+real chart tool and counts against a budget of 8; a `<submit>` block ends the episode, except when the
+recovery turn fires, which hands over the evidence and asks once more. Unparseable output gets two
+retries and then ends the episode as a format failure. Prompts carry a version, `PROMPT_VERSION`,
+because it is part of the cache key: editing a prompt must not reuse answers to the old one.
+
+Every model call goes through `llm/client.py`, which does cache -> rate limit -> request:
+
+* **Cache** (`runs/cache.sqlite`), keyed by provider, model, messages, temperature, max_tokens, seed
+  and prompt version. A cache hit never reaches the network and never counts against a daily cap, so a
+  re-run of the same experiment is free.
+* **Rate limit** per provider: a token bucket for requests a minute and a persisted daily count. The
+  count is written to disk because a free tier counts calls per day whether or not our process
+  restarted. When one provider hits its cap it is paused and the others keep running.
+* **Retries** on 429, 5xx and timeouts, up to 6 tries, with exponential backoff and jitter, honouring
+  `Retry-After`.
+* **Per-model `max_tokens`**: a model that reasons before answering spends part of the budget on
+  reasoning the API returns separately, so the shared default of 600 leaves it with an empty answer.
+
+Runs are resumable and idempotent. Each finished episode is appended to
+`runs/{run_id}/trajectories.jsonl` and flushed with `fsync`, and a re-run skips the
+(episode, model, prompt variant) keys already on disk. A truncated last line is skipped rather than
+fatal, so a run killed mid-write still resumes.
+
+```bash
+hb llm status                                       # keys, limits, usage today
+hb llm models                                       # re-check model ids against each live /models
+hb eval --model local-qwen8b --split dev --limit 10 # run a split; re-run to resume
+```
+
+`--limit` is refused on the test split: the reported test set is never shrunk.
+
 ## Cleaning rules
 
 ### Patients and stays
