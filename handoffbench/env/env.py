@@ -31,7 +31,7 @@ VARIANT_PROMPTS = {"default": "system.md", "warned": "system_warned.md"}
 
 
 @lru_cache(maxsize=1)
-def _env() -> Environment:
+def prompt_env() -> Environment:
     return Environment(loader=FileSystemLoader(repo_root() / "prompts"), undefined=StrictUndefined,
                        trim_blocks=True, lstrip_blocks=True)
 
@@ -85,13 +85,13 @@ def task_instruction(task: str, order: dict[str, Any] | None) -> str:
     name = ""
     if order:
         name = drug_stem(order.get("drug_raw")) or str(order.get("drug_raw"))
-    return _env().get_template(TASK_PROMPTS[task]).render(drug=name, dose_phrase=dose_phrase(order)).strip()
+    return prompt_env().get_template(TASK_PROMPTS[task]).render(drug=name, dose_phrase=dose_phrase(order)).strip()
 
 
 def system_prompt(*, task: str, author_role: str, note_text: str, prompt_variant: str = "default",
                   order: dict[str, Any] | None = None, config: EnvConfig | None = None) -> str:
     config = config or EnvConfig()
-    template = _env().get_template(VARIANT_PROMPTS[prompt_variant])
+    template = prompt_env().get_template(VARIANT_PROMPTS[prompt_variant])
     return template.render(
         author_role=author_role,
         task_instruction=task_instruction(task, order),

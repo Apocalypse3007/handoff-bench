@@ -40,3 +40,9 @@ sizes:
   test_t3: 150
   dev: 30
   train_t1: 1500
+
+# Single-turn sets for GRPO (SPEC §13, §14). probe_single is carved out of the train pool by
+# patient, so no patient appears in both it and train_single.
+single_turn:
+  seed: 20261222
+  probe_n: 40

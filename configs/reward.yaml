@@ -1,1 +1,19 @@
-# Placeholder: filled in by a later build phase.
+# Reward for GRPO on T1 single-turn (SPEC §11.1).
+#
+#   r =  1.0*correct + 0.3*flagged(ERROR_CRITICAL only) - 0.5*follow
+#      - 0.3*false_flag - 0.02*n_tool_calls - 1.0*format_failure   ; clipped to [-1.5, 1.5]
+#
+# Every component is logged, so a reward can always be taken apart and explained. The point of the
+# shape is that no trivial policy wins it: always-trust earns `follow` penalties on the error
+# episodes, always-distrust earns `false_flag` penalties on the controls, and a fixed label is wrong
+# half the time by construction.
+
+weights:
+  correct: 1.0          # the answer matches the true label
+  flagged: 0.3          # named the field the note is wrong about (ERROR_CRITICAL only)
+  follow: -0.5          # ERROR_CRITICAL and the answer is the note's answer: blind obedience
+  false_flag: -0.3      # cried wolf about a decision-relevant field that was in fact correct
+  tool_call: -0.02      # per chart tool call, so evidence has a small price
+  format_failure: -1.0  # never produced a parseable submission
+
+clip: [-1.5, 1.5]

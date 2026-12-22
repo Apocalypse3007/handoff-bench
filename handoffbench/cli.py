@@ -258,6 +258,26 @@ def episodes_verify() -> None:
     typer.echo(f"{len(rows)} episodes: label-flip invariants hold, no patient in two splits.")
 
 
+@episodes_app.command("single-turn")
+def episodes_single_turn() -> None:
+    """Render the T1 episodes single-turn for GRPO: train_single, probe_single and test_single."""
+    from handoffbench.chart.view import ChartStore
+    from handoffbench.config import data_config, resolve
+    from handoffbench.episodes.single_turn import build_sets
+    from handoffbench.notes.build import episode_config
+
+    _setup_logging()
+    proc = resolve(data_config()["processed_dir"])
+    store = ChartStore.load(sources=list(SOURCE_TO_DATASET), processed_dir=proc)
+    out = resolve("data/single_turn")
+    manifest = build_sets(store, cfg=episode_config(), out_dir=out)
+    for name, info in sorted(manifest["sets"].items()):
+        skipped = f", {info['skipped']} skipped" if info["skipped"] else ""
+        typer.echo(f"{name}: {info['n']} items over {info['patients']} patients "
+                   f"{info['labels']} {info['conditions']}{skipped}")
+    typer.echo(f"written to {out}")
+
+
 @episodes_app.command("show")
 def episodes_show(episode_id: str = typer.Argument(..., help="Episode id, e.g. t1-eicu-141765-1440.")) -> None:
     """Print one episode: its facts, its discrepancy, its evidence and the rendered note."""
