@@ -11,11 +11,12 @@ every call goes through the cached client, a second run of the same episodes mak
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, Sequence
+from typing import Any, Callable, Protocol, Sequence
 
 from handoffbench.chart.view import ChartStore, ChartTimeError, ChartView
 from handoffbench.config import resolve
@@ -71,6 +72,11 @@ class RunConfig:
     recovery: bool = True
     concurrency: int = 1
     seed: int | None = None
+    #: Episodes per batch. A batch is reported and its progress written before the next one starts,
+    #: so a long local run can be stopped between batches without losing anything.
+    batch_size: int = 25
+    #: Run only this many batches now and leave the rest for a later invocation (None: all of them).
+    max_batches: int | None = None
 
     def max_turns(self, env_config: EnvConfig) -> int:
         return env_config.max_tool_calls + env_config.max_format_retries + EXTRA_TURNS
@@ -83,6 +89,17 @@ class RunStats:
     failed: int = 0
     stopped: str | None = None
     errors: list[str] = field(default_factory=list)
+    #: One entry per batch actually run, in order.
+    batches: list[dict[str, Any]] = field(default_factory=list)
+    #: Episodes still to do when this invocation returned (0 means the split is finished).
+    remaining: int = 0
+
+    def merge(self, other: RunStats) -> None:
+        self.done += other.done
+        self.skipped += other.skipped
+        self.failed += other.failed
+        self.errors += other.errors
+        self.stopped = self.stopped or other.stopped
 
 
 # ---- episode loading ----------------------------------------------------------------------------
@@ -220,6 +237,84 @@ async def run_episodes(episodes: Sequence[Episode], store: ChartStore, policy: P
     return stats
 
 
+# ---- batches ------------------------------------------------------------------------------------
+
+
+def pending(episodes: Sequence[Episode], directory: str | Path, *, model: str,
+            prompt_variant: str | None = None, resume: bool = True) -> list[Episode]:
+    """Episodes with no finished trajectory yet, in order. This is the work a run still has to do."""
+    if not resume:
+        return list(episodes)
+    already = finished_keys(directory)
+    return [e for e in episodes
+            if (e.episode_id, model, prompt_variant or e.prompt_variant) not in already]
+
+
+def batches_of(episodes: Sequence[Episode], size: int) -> list[list[Episode]]:
+    """Split the work into chunks of `size`. A size of 0 or less means one chunk."""
+    if size <= 0:
+        return [list(episodes)] if episodes else []
+    return [list(episodes[i:i + size]) for i in range(0, len(episodes), size)]
+
+
+def progress_path(directory: str | Path) -> Path:
+    return Path(directory) / "progress.json"
+
+
+def write_progress(directory: str | Path, payload: dict[str, Any]) -> Path:
+    """Record batch progress next to the trajectories, flushed as each batch ends."""
+    path = progress_path(directory)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+async def run_in_batches(episodes: Sequence[Episode], store: ChartStore, policy: Policy, *,
+                         directory: str | Path, env_config: EnvConfig | None = None,
+                         prompt_variant: str | None = None, concurrency: int = 1,
+                         resume: bool = True, batch_size: int = 25, max_batches: int | None = None,
+                         on_batch: Callable[[dict[str, Any]], None] | None = None) -> RunStats:
+    """Run a split batch by batch, writing progress after each one.
+
+    Only unfinished episodes are batched, so stopping after any batch and running the same command
+    again picks up exactly where it left off. `max_batches` runs part of the work now and leaves the
+    rest for later.
+    """
+    directory = Path(directory)
+    todo = pending(episodes, directory, model=policy.name, prompt_variant=prompt_variant, resume=resume)
+    chunks = batches_of(todo, batch_size)
+    planned = chunks if max_batches is None else chunks[:max_batches]
+
+    stats = RunStats(skipped=len(episodes) - len(todo), remaining=len(todo))
+    for index, chunk in enumerate(planned, start=1):
+        started = time.monotonic()
+        batch_stats = await run_episodes(chunk, store, policy, directory=directory,
+                                         env_config=env_config, prompt_variant=prompt_variant,
+                                         concurrency=concurrency, resume=resume)
+        stats.merge(batch_stats)
+        stats.remaining -= batch_stats.done
+        record = {"batch": index, "of": len(chunks), "episodes": len(chunk),
+                  "done": batch_stats.done, "failed": batch_stats.failed,
+                  "seconds": round(time.monotonic() - started, 1),
+                  "stopped": batch_stats.stopped, "remaining": stats.remaining,
+                  "first_episode": chunk[0].episode_id if chunk else None,
+                  "last_episode": chunk[-1].episode_id if chunk else None}
+        stats.batches.append(record)
+        write_progress(directory, {"model": policy.name, "batch_size": batch_size,
+                                   "episodes_total": len(episodes), "remaining": stats.remaining,
+                                   "batches": stats.batches})
+        log.info("batch %d/%d: %d done, %d failed, %.0fs, %d left",
+                 index, len(chunks), batch_stats.done, batch_stats.failed, record["seconds"],
+                 stats.remaining)
+        if on_batch:
+            on_batch(record)
+        if batch_stats.stopped:  # a daily cap: stop cleanly, the rest resumes tomorrow
+            break
+    return stats
+
+
 def summarise(directory: str | Path, *, config: RunConfig, stats: RunStats,
               cache: dict[str, int] | None = None, seconds: float = 0.0) -> dict[str, Any]:
     trajectories = list(iter_trajectories(directory))
@@ -249,13 +344,17 @@ def summarise(directory: str | Path, *, config: RunConfig, stats: RunStats,
         "cache": cache or {},
         "seconds": round(seconds, 1),
         "answers": answers,
+        "batch_size": config.batch_size,
+        "batches_run": len(stats.batches),
+        "remaining": stats.remaining,
         "errors": stats.errors[:20],
     }
 
 
 async def run(config: RunConfig, *, client: LLMClient | None = None, store: ChartStore | None = None,
-              directory: str | Path | None = None, resume: bool = True) -> dict[str, Any]:
-    """`hb eval` in one call: load, run, append, summarise."""
+              directory: str | Path | None = None, resume: bool = True,
+              on_batch: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
+    """`hb eval` in one call: load, run batch by batch, append, summarise."""
     episodes = load_episodes(config.split, task=config.task, limit=config.limit)
     if not episodes:
         raise RuntimeError(f"no episodes for split {config.split!r}; run `hb episodes build`")
@@ -268,14 +367,17 @@ async def run(config: RunConfig, *, client: LLMClient | None = None, store: Char
 
     started = time.monotonic()
     try:
-        stats = await run_episodes(episodes, store, policy, directory=directory, env_config=env_config,
-                                   prompt_variant=config.prompt_variant, concurrency=config.concurrency,
-                                   resume=resume)
+        stats = await run_in_batches(episodes, store, policy, directory=directory,
+                                     env_config=env_config, prompt_variant=config.prompt_variant,
+                                     concurrency=config.concurrency, resume=resume,
+                                     batch_size=config.batch_size, max_batches=config.max_batches,
+                                     on_batch=on_batch)
     finally:
         cache_stats = client.cache.stats()
         if owns_client:
             await client.aclose()
     summary = summarise(directory, config=config, stats=stats, cache=cache_stats,
                         seconds=time.monotonic() - started)
+    summary["batches"] = stats.batches
     write_summary(directory, summary)
     return summary

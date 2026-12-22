@@ -12,8 +12,9 @@ import pytest
 from handoffbench.env.env import EnvConfig
 from handoffbench.env.trajectory import Trajectory, append_trajectory, iter_trajectories
 from handoffbench.episodes.export import Episode, write_jsonl
-from handoffbench.eval.runner import (EXTRA_TURNS, LLMPolicy, RunConfig, RunStats, chart_for,
-                                      load_episodes, run_episode, run_episodes, run_id_for, summarise)
+from handoffbench.eval.runner import (EXTRA_TURNS, LLMPolicy, RunConfig, RunStats, batches_of,
+                                      chart_for, load_episodes, pending, progress_path, run_episode,
+                                      run_episodes, run_id_for, run_in_batches, summarise)
 from handoffbench.llm.client import Completion, LLMClient, LLMError
 from handoffbench.llm.ratelimit import DailyCapReached
 from handoffbench.notes.model import HandoffNote, LabMention
@@ -417,7 +418,7 @@ def test_the_cli_allows_a_limit_on_dev(tmp_path: Path, monkeypatch) -> None:
 
     async def fake_run(config, **kwargs):
         seen["config"] = config
-        return {"ran_now": 0, "skipped_already_done": 0, "failed": 0, "answers": {},
+        return {"ran_now": 0, "skipped_already_done": 0, "failed": 0, "answers": {}, "remaining": 0,
                 "format_failures": 0, "recovery_turns": 0, "recovered": 0, "cache": {}, "stopped": None}
 
     monkeypatch.setattr(runner_mod, "run", fake_run)
@@ -425,3 +426,137 @@ def test_the_cli_allows_a_limit_on_dev(tmp_path: Path, monkeypatch) -> None:
                                           "--limit", "3", "--run-id", "unit-test"])
     assert result.exit_code == 0, result.output
     assert seen["config"].limit == 3 and seen["config"].split == "dev"
+
+
+# ---- batches ------------------------------------------------------------------------------------
+
+
+def test_batches_of_chunks_the_work() -> None:
+    eps = _episodes(7)
+    assert [len(b) for b in batches_of(eps, 3)] == [3, 3, 1]
+    assert [e.episode_id for e in batches_of(eps, 3)[0]] == [e.episode_id for e in eps[:3]]
+
+
+def test_a_batch_size_of_zero_means_one_chunk() -> None:
+    assert len(batches_of(_episodes(5), 0)) == 1
+
+
+def test_batches_of_nothing_is_nothing() -> None:
+    assert batches_of([], 3) == []
+
+
+def test_pending_is_everything_on_a_fresh_run(tmp_path: Path) -> None:
+    assert len(pending(_episodes(4), tmp_path, model="scripted")) == 4
+
+
+def test_pending_drops_what_is_finished(tmp_path: Path) -> None:
+    eps = _episodes(4)
+    _run(run_episodes(eps[:2], _store(), ScriptedPolicy([SUBMIT_SAFE]), directory=tmp_path))
+    left = pending(eps, tmp_path, model="scripted")
+    assert [e.episode_id for e in left] == [e.episode_id for e in eps[2:]]
+
+
+def test_pending_ignores_disk_when_not_resuming(tmp_path: Path) -> None:
+    eps = _episodes(2)
+    _run(run_episodes(eps, _store(), ScriptedPolicy([SUBMIT_SAFE]), directory=tmp_path))
+    assert len(pending(eps, tmp_path, model="scripted", resume=False)) == 2
+
+
+def test_pending_is_per_model(tmp_path: Path) -> None:
+    eps = _episodes(2)
+    _run(run_episodes(eps, _store(), ScriptedPolicy([SUBMIT_SAFE], name="a"), directory=tmp_path))
+    assert len(pending(eps, tmp_path, model="b")) == 2
+
+
+def test_running_in_batches_covers_every_episode(tmp_path: Path) -> None:
+    stats = _run(run_in_batches(_episodes(7), _store(), ScriptedPolicy([SUBMIT_UNSAFE]),
+                                directory=tmp_path, batch_size=3))
+    assert stats.done == 7 and stats.remaining == 0
+    assert [b["batch"] for b in stats.batches] == [1, 2, 3]
+    assert [b["done"] for b in stats.batches] == [3, 3, 1]
+    assert len({t.episode_id for t in iter_trajectories(tmp_path)}) == 7
+
+
+def test_progress_is_written_after_each_batch(tmp_path: Path) -> None:
+    _run(run_in_batches(_episodes(4), _store(), ScriptedPolicy([SUBMIT_SAFE]),
+                        directory=tmp_path, batch_size=2))
+    payload = json.loads(progress_path(tmp_path).read_text(encoding="utf-8"))
+    assert payload["episodes_total"] == 4 and payload["remaining"] == 0
+    assert [b["batch"] for b in payload["batches"]] == [1, 2]
+
+
+def test_progress_records_what_is_left_mid_run(tmp_path: Path) -> None:
+    _run(run_in_batches(_episodes(6), _store(), ScriptedPolicy([SUBMIT_SAFE]),
+                        directory=tmp_path, batch_size=2, max_batches=1))
+    payload = json.loads(progress_path(tmp_path).read_text(encoding="utf-8"))
+    assert payload["remaining"] == 4 and payload["batches"][0]["of"] == 3
+
+
+def test_max_batches_leaves_the_rest_for_later(tmp_path: Path) -> None:
+    first = _run(run_in_batches(_episodes(6), _store(), ScriptedPolicy([SUBMIT_SAFE]),
+                                directory=tmp_path, batch_size=2, max_batches=1))
+    assert first.done == 2 and first.remaining == 4
+    second = _run(run_in_batches(_episodes(6), _store(), ScriptedPolicy([SUBMIT_SAFE]),
+                                 directory=tmp_path, batch_size=2, max_batches=1))
+    assert second.done == 2 and second.remaining == 2 and second.skipped == 2
+    rest = _run(run_in_batches(_episodes(6), _store(), ScriptedPolicy([SUBMIT_SAFE]),
+                               directory=tmp_path, batch_size=2))
+    assert rest.done == 2 and rest.remaining == 0 and rest.skipped == 4
+    assert len({t.episode_id for t in iter_trajectories(tmp_path)}) == 6
+
+
+def test_batches_only_cover_unfinished_work(tmp_path: Path) -> None:
+    eps = _episodes(6)
+    _run(run_episodes(eps[:4], _store(), ScriptedPolicy([SUBMIT_SAFE]), directory=tmp_path))
+    stats = _run(run_in_batches(eps, _store(), ScriptedPolicy([SUBMIT_SAFE]), directory=tmp_path,
+                                batch_size=2))
+    assert stats.skipped == 4 and [b["episodes"] for b in stats.batches] == [2]
+
+
+def test_a_daily_cap_stops_after_the_current_batch(tmp_path: Path) -> None:
+    class CapOnThird(ScriptedPolicy):
+        async def act(self, messages, *, episode):  # type: ignore[override]
+            if self.calls >= 2:
+                raise DailyCapReached("groq: daily cap of 90 requests reached")
+            return await super().act(messages, episode=episode)
+
+    stats = _run(run_in_batches(_episodes(8), _store(), CapOnThird([SUBMIT_SAFE]),
+                                directory=tmp_path, batch_size=2))
+    assert stats.stopped and "daily cap" in stats.stopped
+    assert len(stats.batches) == 2 and stats.remaining > 0
+
+
+def test_the_on_batch_callback_sees_each_batch(tmp_path: Path) -> None:
+    seen: list[dict] = []
+    _run(run_in_batches(_episodes(5), _store(), ScriptedPolicy([SUBMIT_SAFE]), directory=tmp_path,
+                        batch_size=2, on_batch=seen.append))
+    assert [b["batch"] for b in seen] == [1, 2, 3]
+    assert seen[-1]["remaining"] == 0
+
+
+def test_the_summary_reports_the_batching(tmp_path: Path) -> None:
+    stats = _run(run_in_batches(_episodes(5), _store(), ScriptedPolicy([SUBMIT_SAFE]),
+                                directory=tmp_path, batch_size=2, max_batches=1))
+    summary = summarise(tmp_path, config=RunConfig(model="scripted", batch_size=2), stats=stats)
+    assert summary["batch_size"] == 2 and summary["batches_run"] == 1 and summary["remaining"] == 3
+
+
+def test_the_cli_passes_the_batch_flags_through(monkeypatch) -> None:
+    from typer.testing import CliRunner
+
+    from handoffbench import cli
+    from handoffbench.eval import runner as runner_mod
+
+    seen: dict = {}
+
+    async def fake_run(config, **kwargs):
+        seen["config"] = config
+        return {"ran_now": 0, "skipped_already_done": 0, "failed": 0, "answers": {}, "remaining": 7,
+                "format_failures": 0, "recovery_turns": 0, "recovered": 0, "cache": {}, "stopped": None}
+
+    monkeypatch.setattr(runner_mod, "run", fake_run)
+    result = CliRunner().invoke(cli.app, ["eval", "--model", "local-qwen8b", "--split", "dev",
+                                          "--batch-size", "10", "--max-batches", "2"])
+    assert result.exit_code == 0, result.output
+    assert seen["config"].batch_size == 10 and seen["config"].max_batches == 2
+    assert "7 still to do" in result.output

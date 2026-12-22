@@ -144,15 +144,28 @@ Every model call goes through `llm/client.py`, which does cache -> rate limit ->
 Runs are resumable and idempotent. Each finished episode is appended to
 `runs/{run_id}/trajectories.jsonl` and flushed with `fsync`, and a re-run skips the
 (episode, model, prompt variant) keys already on disk. A truncated last line is skipped rather than
-fatal, so a run killed mid-write still resumes.
+fatal, and the next append repairs the missing newline instead of gluing onto the fragment, so a run
+killed mid-write loses nothing but the episode it was in the middle of.
+
+**Batches.** A split runs in batches of 25 by default. Only unfinished episodes are batched, so each
+batch is a unit of progress: `runs/{run_id}/progress.json` is rewritten as each one ends, and running
+the same command again carries on from there. `--max-batches` does part of the work now and leaves the
+rest. A provider hitting its daily cap stops after the batch in flight rather than mid-episode.
+
+On the local 8B model one episode takes about a minute (33 s a turn, 1.9 turns), so a batch of 25 is
+roughly half an hour and the full 400-episode test set about seven hours.
 
 ```bash
-hb llm status                                       # keys, limits, usage today
-hb llm models                                       # re-check model ids against each live /models
-hb eval --model local-qwen8b --split dev --limit 10 # run a split; re-run to resume
+hb llm status                                               # keys, limits, usage today
+hb llm models                                               # re-check ids against each live /models
+hb eval --model local-qwen8b --split dev --limit 10         # quick smoke run
+hb eval --model local-qwen8b --split test --batch-size 25   # the real thing; re-run to carry on
+hb eval --model local-qwen8b --split test --max-batches 4   # about two hours, then stop
 ```
 
-`--limit` is refused on the test split: the reported test set is never shrunk.
+`--limit` is refused on the test split: the reported test set is never shrunk. To do the test set a
+piece at a time, use `--max-batches`, which leaves the rest of the set to be finished rather than
+dropping it.
 
 ## Cleaning rules
 

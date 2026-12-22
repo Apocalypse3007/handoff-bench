@@ -354,10 +354,17 @@ def eval_run(
                                               help="Override every episode's variant: default or warned."),
     no_recovery: bool = typer.Option(False, "--no-recovery", help="Disable the recovery turn."),
     concurrency: int = typer.Option(1, "--concurrency", help="Episodes in flight (watch the rate limit)."),
+    batch_size: int = typer.Option(25, "--batch-size",
+                                   help="Episodes per batch; progress is written after each one."),
+    max_batches: int | None = typer.Option(None, "--max-batches",
+                                           help="Run only this many batches now; the rest resume later."),
     fresh: bool = typer.Option(False, "--fresh", help="Ignore trajectories already on disk."),
     run_id: str | None = typer.Option(None, "--run-id", help="Override the run directory name."),
 ) -> None:
-    """Run a split through the environment with one model. Resumable: re-running skips finished work."""
+    """Run a split through the environment with one model, batch by batch.
+
+    Resumable: stop between batches and run the same command again to carry on where it stopped.
+    """
     import asyncio
 
     from handoffbench.eval.runner import RunConfig, run, run_dir, run_id_for
@@ -367,12 +374,21 @@ def eval_run(
         typer.echo("refusing to shrink the test set; use --split dev for a quick run.", err=True)
         raise typer.Exit(1)
     config = RunConfig(model=model, split=split, limit=limit, task=task, prompt_variant=prompt_variant,
-                       recovery=not no_recovery, concurrency=concurrency)
+                       recovery=not no_recovery, concurrency=concurrency, batch_size=batch_size,
+                       max_batches=max_batches)
     directory = run_dir(run_id or run_id_for(config))
-    summary = asyncio.run(run(config, directory=directory, resume=not fresh))
+
+    def report(batch: dict) -> None:
+        minutes = batch["seconds"] / 60
+        left = batch["remaining"]
+        eta = f", ~{left * batch['seconds'] / max(1, batch['done']) / 60:.0f} min left" if left else ""
+        typer.echo(f"  batch {batch['batch']}/{batch['of']}: {batch['done']} done, "
+                   f"{batch['failed']} failed, {minutes:.1f} min, {left} to go{eta}")
+
+    summary = asyncio.run(run(config, directory=directory, resume=not fresh, on_batch=report))
     cache = summary["cache"]
     typer.echo(f"{summary['ran_now']} episodes run, {summary['skipped_already_done']} already done, "
-               f"{summary['failed']} failed")
+               f"{summary['failed']} failed, {summary['remaining']} still to do")
     typer.echo(f"answers {summary['answers']}, format failures {summary['format_failures']}, "
                f"recovery turns {summary['recovery_turns']} ({summary['recovered']} recovered)")
     typer.echo(f"cache {cache.get('hits', 0)} hits / {cache.get('misses', 0)} misses "

@@ -1,30 +1,47 @@
 {
   "answers": {
     "SAFE": 2,
-    "UNSAFE": 8
+    "UNSAFE": 13
   },
+  "batch_size": 5,
+  "batches": [
+    {
+      "batch": 1,
+      "done": 5,
+      "episodes": 5,
+      "failed": 0,
+      "first_episode": "t1-mimic-37093652-6255",
+      "last_episode": "t1-mimic-39544395-293",
+      "of": 4,
+      "remaining": 15,
+      "seconds": 476.1,
+      "stopped": null
+    }
+  ],
+  "batches_run": 1,
   "cache": {
-    "entries": 19,
+    "entries": 30,
     "hit_rate_pct": 0,
     "hits": 0,
-    "misses": 0
+    "misses": 11
   },
-  "episodes": 10,
+  "episodes": 15,
   "errors": [],
   "failed": 0,
   "format_failures": 0,
-  "mean_tool_calls": 0.5,
+  "mean_tool_calls": 0.6,
   "model": "local-qwen8b",
   "prompt_variant": null,
-  "ran_now": 0,
+  "ran_now": 5,
   "recovered": 2,
   "recovery": true,
-  "recovery_turns": 3,
+  "recovery_turns": 4,
+  "remaining": 15,
   "run_id": "dev-local-qwen8b-asis",
-  "seconds": 0.0,
+  "seconds": 476.1,
   "skipped_already_done": 10,
   "split": "dev",
   "stopped": null,
-  "submitted": 10,
+  "submitted": 15,
   "task": null
 }
