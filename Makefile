@@ -2,7 +2,10 @@
 PY := $(firstword $(wildcard .venv/Scripts/python.exe .venv/bin/python) python)
 HB := $(PY) -m handoffbench.cli
 
-.PHONY: install download data episodes eval-local eval-api eval-baselines report figures test
+MODEL ?= local-qwen8b
+RUN   ?= runs/test-$(MODEL)-asis
+
+.PHONY: install download data episodes single-turn eval-dev eval-local eval-api baselines report test
 
 install:
 	uv pip install --python $(PY) -e ".[dev]"
@@ -16,20 +19,26 @@ data:
 episodes:
 	$(HB) episodes build
 
+single-turn:
+	$(HB) episodes single-turn
+
+# A quick smoke run: ten dev episodes, never reported.
+eval-dev:
+	$(HB) eval --model $(MODEL) --split dev --limit 10
+
+# The real thing. Batched and resumable: re-run the same command to carry on where it stopped.
 eval-local:
-	$(HB) eval --provider ollama --split test
+	$(HB) eval --model $(MODEL) --split test --batch-size 25
 
+# Needs a provider key in the environment; see `hb llm status`.
 eval-api:
-	$(HB) eval --provider api --split test
+	$(HB) eval --model groq-oss-20b --split test --batch-size 25
 
-eval-baselines:
-	$(HB) eval-baselines --split test
+baselines:
+	$(HB) baselines --split test
 
 report:
-	$(HB) report
-
-figures:
-	$(HB) figures
+	$(HB) report --run $(MODEL)=$(RUN) --split test
 
 test:
 	$(PY) -m pytest -q

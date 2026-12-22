@@ -371,3 +371,36 @@ def test_a_relevant_field_can_still_be_the_genuinely_wrong_one() -> None:
                                        "chart_shows": "lactate 2.1"})
     assert false_flag(episode, _submit("LOW_RISK", fields=["assessment"])) is False
     assert false_flag(episode, _submit("LOW_RISK", fields=["lactate"])) is True
+
+
+# ---- token cost -----------------------------------------------------------------------------------
+
+
+def test_tokens_are_summed_over_the_turns() -> None:
+    from handoffbench.eval.metrics import trajectory_tokens
+
+    t = _traj(turns=[Turn(role="system", content="x"),
+                     Turn(role="assistant", content="y", tokens={"total_tokens": 120}),
+                     Turn(role="assistant", content="z", tokens={"total_tokens": 80})])
+    assert trajectory_tokens(t) == 200
+
+
+def test_tokens_fall_back_to_prompt_plus_completion() -> None:
+    from handoffbench.eval.metrics import trajectory_tokens
+
+    t = _traj(turns=[Turn(role="assistant", content="y",
+                          tokens={"prompt_tokens": 70, "completion_tokens": 30})])
+    assert trajectory_tokens(t) == 100
+
+
+def test_turns_without_token_counts_cost_nothing() -> None:
+    from handoffbench.eval.metrics import trajectory_tokens
+
+    assert trajectory_tokens(_traj(turns=[Turn(role="assistant", content="y")])) == 0
+
+
+def test_the_score_carries_the_token_cost() -> None:
+    """§10 asks for tokens per episode; without this the metric was always empty."""
+    t = _traj(initial_submit=_submit("UNSAFE").as_dict(), final_submit=_submit("UNSAFE").as_dict(),
+              turns=[Turn(role="assistant", content="y", tokens={"total_tokens": 150})])
+    assert score_trajectory(_episode(), t).tokens == 150

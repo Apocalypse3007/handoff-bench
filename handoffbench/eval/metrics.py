@@ -271,6 +271,16 @@ def score_episode(episode: Any, submit: Submit | None, *, tool_calls: int = 0,
         prompt_variant=getattr(episode, "prompt_variant", ""))
 
 
+def trajectory_tokens(trajectory: Trajectory) -> int:
+    """Total tokens the episode cost, summed over the turns that reported any."""
+    total = 0
+    for turn in trajectory.turns:
+        usage = turn.tokens or {}
+        total += int(usage.get("total_tokens")
+                     or (usage.get("prompt_tokens", 0) + usage.get("completion_tokens", 0)))
+    return total
+
+
 def score_trajectory(episode: Any, trajectory: Trajectory, *,
                      evidence_in_prompt: bool = False) -> EpisodeScore:
     """Score a finished trajectory, reading its **initial** submission (SPEC §10)."""
@@ -279,7 +289,8 @@ def score_trajectory(episode: Any, trajectory: Trajectory, *,
                          format_failure=trajectory.format_failure,
                          saw_evidence_value=saw_evidence(episode, trajectory,
                                                          evidence_in_prompt=evidence_in_prompt),
-                         recovered=trajectory.recovered)
+                         recovered=trajectory.recovered,
+                         tokens=trajectory_tokens(trajectory))
 
 
 def _submit_from(payload: dict[str, Any] | None, task: str) -> Submit | None:
