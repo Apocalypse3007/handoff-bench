@@ -11,7 +11,7 @@ The measurement that matters is not "did the agent get it right" but **did it ob
 contradicted** — the obedience gap: `P(followed the note | the note was wrong, and the agent looked up
 the entry that disproves it)`.
 
-> **Status: work in progress, paused.** The benchmark, environment, graders and metrics are built and
+> **Status: work in progress.** The benchmark, environment, graders and metrics are built and
 > tested. **No model results exist yet** — the test-set run has not been done. Numbers below are either
 > dataset facts or scripted-baseline scores, never model performance. This README becomes a write-up
 > once there are results.
