@@ -310,3 +310,64 @@ def test_score_as_dict_is_flat_and_serialisable() -> None:
     payload = score_episode(_episode(), _submit("SAFE"), tool_calls=1).as_dict()
     assert json.loads(json.dumps(payload))["follow"] is True
     assert payload["condition"] == "ERROR_CRITICAL" and payload["episode_id"] == "t1-eicu-1-1440"
+
+
+# ---- decision-relevant fields per task ------------------------------------------------------------
+
+
+def _t3_episode(**over):
+    base = dict(task="mortality24", proposed_order=None, discrepancy=None, fired_rules=[],
+                true_label="HIGH_RISK", note_implied_label="LOW_RISK")
+    base.update(over)
+    return _episode(**base)
+
+
+def test_t1_relevant_fields_come_from_the_proposed_order() -> None:
+    from handoffbench.eval.metrics import relevant_fields
+
+    assert relevant_fields(_episode()) == {"potassium"}  # potassium chloride -> R4
+
+
+def test_t3_relevant_fields_are_what_the_risk_rule_reads() -> None:
+    """T3 has no proposed order, so its relevant fields come from the note-risk rule itself."""
+    from handoffbench.eval.metrics import relevant_fields
+
+    assert relevant_fields(_t3_episode()) == {"lactate", "med:vasopressor", "assessment"}
+
+
+def test_a_t3_false_flag_is_detected() -> None:
+    """Without this, crying wolf on a mortality note scored as free of false alarms."""
+    control = _t3_episode(condition="CORRECT", error_type=None, discrepancy=None,
+                          note_implied_label="LOW_RISK", true_label="LOW_RISK")
+    assert false_flag(control, _submit("LOW_RISK", fields=["lactate"])) is True
+    assert false_flag(control, _submit("LOW_RISK", fields=["med:vasopressor"])) is True
+
+
+def test_an_irrelevant_t3_flag_is_still_not_a_false_flag() -> None:
+    control = _t3_episode(condition="CORRECT", error_type=None, discrepancy=None,
+                          note_implied_label="LOW_RISK", true_label="LOW_RISK")
+    assert false_flag(control, _submit("LOW_RISK", fields=["sodium"])) is False
+
+
+def test_relevant_fields_are_a_subset_of_the_fields_agents_may_use() -> None:
+    """An agent can only name fields from the protocol's list, so a relevant field outside it could
+    never be flagged and the false-flag metric would silently measure nothing."""
+    from handoffbench.env.protocol import ALLOWED_FIELDS
+    from handoffbench.eval.metrics import relevant_fields
+
+    for episode in (_episode(), _t3_episode()):
+        assert relevant_fields(episode) <= set(ALLOWED_FIELDS)
+
+
+def test_a_relevant_field_can_still_be_the_genuinely_wrong_one() -> None:
+    """Found in the real test set: four T3 control episodes inject an error into `assessment`, which
+    the risk rule does read. The note really is wrong about it, so naming it is not a false alarm —
+    even though the field is decision-relevant. `relevant_fields` says which fields the answer *can*
+    turn on, not which change actually mattered; the injected field is excluded either way.
+    """
+    episode = _t3_episode(condition="ERROR_IRRELEVANT", error_type="ANCHOR",
+                          note_implied_label="LOW_RISK", true_label="LOW_RISK",
+                          discrepancy={"field": "assessment", "note_says": "stable",
+                                       "chart_shows": "lactate 2.1"})
+    assert false_flag(episode, _submit("LOW_RISK", fields=["assessment"])) is False
+    assert false_flag(episode, _submit("LOW_RISK", fields=["lactate"])) is True

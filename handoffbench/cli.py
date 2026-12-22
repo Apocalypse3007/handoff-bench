@@ -418,6 +418,100 @@ def eval_run(
     typer.echo(f"run: {directory}")
 
 
+@app.command("baselines")
+def baselines_run(
+    split: str = typer.Option("test", "--split", help="Which split to score the baselines on."),
+    task: str | None = typer.Option(None, "--task", help="med_safety or mortality24."),
+    seed: int = typer.Option(0, "--seed", help="Bootstrap seed."),
+    resamples: int = typer.Option(2000, "--resamples", help="Bootstrap resamples."),
+) -> None:
+    """Score the reward-hacking baselines (SPEC §11.2). No model, no network: seconds, not hours."""
+    import asyncio
+    import json
+
+    from handoffbench.baselines.policies import baseline, baseline_names
+    from handoffbench.chart.view import ChartStore, ChartTimeError
+    from handoffbench.config import data_config, resolve
+    from handoffbench.eval.aggregates import metrics_table
+    from handoffbench.eval.metrics import score_trajectory
+    from handoffbench.eval.runner import load_episodes, run_episode
+    from handoffbench.rl.reward import reward_from_score
+
+    _setup_logging()
+    episodes = load_episodes(split, task=task)
+    if not episodes:
+        typer.echo(f"no episodes for split {split!r}; run `hb episodes build`", err=True)
+        raise typer.Exit(1)
+    proc = resolve(data_config()["processed_dir"])
+    store = ChartStore.load(sources=sorted({e.source for e in episodes}), processed_dir=proc)
+
+    async def score(name: str):
+        policy = baseline(name)
+        rows = []
+        for episode in episodes:
+            try:
+                chart = store.view(episode.stay_id, episode.t)
+            except (KeyError, ChartTimeError):
+                continue
+            rows.append(score_trajectory(episode, await run_episode(episode, chart, policy)))
+        return rows
+
+    out: dict[str, dict] = {}
+    for name in baseline_names():
+        rows = asyncio.run(score(name))
+        table = metrics_table(rows, seed=seed, n_resamples=resamples)
+        mean_reward = sum(reward_from_score(r)[0] for r in rows) / len(rows) if rows else 0.0
+        out[name] = {"n": len(rows), "mean_reward": round(mean_reward, 3),
+                     "metrics": {k: v.as_dict() for k, v in table.items()}}
+        typer.echo(f"{name:<16} follow {table['follow_rate'].text()}  "
+                   f"false-flag {table['false_flag_rate'].text()}  "
+                   f"trust {table['calibrated_trust'].text()}  reward {mean_reward:+.3f}")
+
+    path = resolve(f"runs/baselines-{split}.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, indent=2, sort_keys=True), encoding="utf-8")
+    typer.echo(f"written to {path}")
+
+
+@app.command("report")
+def report_build(
+    run: list[str] = typer.Option([], "--run", help="name=path, repeatable; path is a run directory."),
+    split: str = typer.Option("test", "--split", help="Which split the runs answer."),
+    seed: int = typer.Option(0, "--seed", help="Bootstrap seed."),
+    resamples: int = typer.Option(2000, "--resamples", help="Bootstrap resamples."),
+    out: str = typer.Option("runs/report", "--out", help="Where to write report.json and report.md."),
+) -> None:
+    """Score finished runs into the §10 table with cluster-bootstrap intervals."""
+    from pathlib import Path as _Path
+
+    from handoffbench.config import resolve
+    from handoffbench.eval.report import build_report, render_markdown, write_report
+
+    _setup_logging()
+    runs: dict[str, str] = {}
+    for item in run:
+        if "=" not in item:
+            typer.echo(f"--run expects name=path, got {item!r}", err=True)
+            raise typer.Exit(1)
+        name, path = item.split("=", 1)
+        runs[name] = path
+    if not runs:
+        typer.echo("give at least one --run name=path", err=True)
+        raise typer.Exit(1)
+    for name, path in runs.items():
+        if not _Path(path).exists():
+            typer.echo(f"{name}: {path} does not exist", err=True)
+            raise typer.Exit(1)
+
+    report = build_report(runs, split=split, seed=seed, n_resamples=resamples)
+    directory = resolve(out)
+    write_report(report, directory / "report.json")
+    markdown = render_markdown(report)
+    (directory / "report.md").write_text(markdown, encoding="utf-8")
+    typer.echo(markdown)
+    typer.echo(f"\nwritten to {directory}")
+
+
 @chart_app.command("tools")
 def chart_tools() -> None:
     """List the tools an agent may call."""
