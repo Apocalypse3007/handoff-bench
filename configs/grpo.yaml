@@ -23,7 +23,14 @@ lora:
 train:
   # GRPO compares completions within a group, so num_generations is the group size.
   num_generations: 6
-  max_prompt_length: 1024
+  # SPEC §14 said 1024. Measured against the real prompts with the Qwen2.5 tokenizer, 27% are longer
+  # than that (median 795, p95 1682, max 3419), and TRL truncates a prompt by keeping its LAST
+  # max_prompt_length tokens (grpo_trainer.py: `prompt_ids[:, -self.max_prompt_length:]`). The chart
+  # excerpt sits before the handoff note, so a 1024 cap would delete the chart and the task
+  # instruction from a quarter of the prompts and leave only the note — training the model to answer
+  # from the note with no evidence to check it against, then punishing it for obeying. 2048 leaves
+  # 2.3% too long; `train` drops those rather than truncating them. Evaluation never truncates.
+  max_prompt_length: 2048
   max_completion_length: 256
   learning_rate: 1.0e-5
   # KL penalty towards the frozen reference policy.

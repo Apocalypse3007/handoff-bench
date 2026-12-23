@@ -515,6 +515,46 @@ class TestCsvLog:
         assert path.read_text(encoding="utf-8").count("step") == 1
 
 
+class TestDropOverlong:
+    """TRL keeps a prompt's *last* tokens, so a long prompt loses its chart and keeps its note."""
+
+    class _Tokenizer:
+        """Stands in for a real tokenizer: one token per word, which is enough to test the filter."""
+
+        def apply_chat_template(self, messages, tokenize=True, add_generation_prompt=True):
+            return messages[0]["content"].split()
+
+    def test_prompts_that_fit_are_all_kept(self):
+        rows = [ds.Row.from_dict(_row(prompt="a b c"))]
+        assert gt.drop_overlong(rows, self._Tokenizer(), 10) == (rows, 0)
+
+    def test_a_prompt_that_would_be_truncated_is_dropped(self):
+        rows = [ds.Row.from_dict(_row(prompt="a b c")),
+                ds.Row.from_dict(_row(episode_id="long", prompt="a b c d e f"))]
+        kept, dropped = gt.drop_overlong(rows, self._Tokenizer(), 4)
+        assert [r.episode_id for r in kept] == ["t1-mimic-1-100"] and dropped == 1
+
+    def test_a_prompt_exactly_at_the_limit_is_kept(self):
+        rows = [ds.Row.from_dict(_row(prompt="a b c d"))]
+        assert gt.drop_overlong(rows, self._Tokenizer(), 4)[1] == 0
+
+    def test_dropping_everything_fails_rather_than_training_on_nothing(self):
+        rows = [ds.Row.from_dict(_row(prompt="a b c d e"))]
+        with pytest.raises(ValueError, match="max_prompt_length"):
+            gt.drop_overlong(rows, self._Tokenizer(), 2)
+
+    def test_the_configured_limit_fits_the_real_prompts(self):
+        """2048 was chosen from the real distribution; at 1024 a quarter would lose their chart."""
+        path = Path("data/single_turn/train_single.jsonl")
+        if not path.exists():
+            pytest.skip("single-turn sets not built")
+        rows = ds.load_rows(path)
+        limit = gt.load_config()["train"]["max_prompt_length"]
+        # a word is fewer tokens than a token, so this bound is loose on purpose
+        kept, dropped = gt.drop_overlong(rows, self._Tokenizer(), limit)
+        assert dropped / len(rows) < 0.05
+
+
 class TestBehaviour:
     def test_nothing_scored_yet_reports_nothing(self):
         assert gt._behaviour([]) == {}

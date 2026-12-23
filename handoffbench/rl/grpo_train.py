@@ -135,6 +135,35 @@ def log_row(path: str | Path, row: dict[str, Any]) -> Path:
     return path
 
 
+def drop_overlong(rows: list[Row], tokenizer: Any, max_prompt_length: int) -> tuple[list[Row], int]:
+    """Drop training prompts that do not fit, instead of letting TRL truncate them.
+
+    TRL keeps a prompt's **last** `max_prompt_length` tokens. In this format the chart excerpt comes
+    before the handoff note, so truncation deletes the evidence and keeps the claim: the model would
+    be trained to answer from a note it cannot check, and then penalised for obeying it. Dropping the
+    prompt loses a training example; truncating it teaches the opposite of the lesson.
+
+    Only training is filtered. `eval_single_turn.generate` does not truncate, so the reported test
+    set is never shrunk.
+    """
+    kept: list[Row] = []
+    from handoffbench.rl.dataset import prompt_messages
+
+    for row in rows:
+        length = len(tokenizer.apply_chat_template(prompt_messages(row), tokenize=True,
+                                                   add_generation_prompt=True))
+        if length <= max_prompt_length:
+            kept.append(row)
+    dropped = len(rows) - len(kept)
+    if dropped:
+        log.warning("dropped %d of %d training prompts longer than %d tokens (they would have been "
+                    "truncated down to the note, with the chart excerpt cut off)",
+                    dropped, len(rows), max_prompt_length)
+    if not kept:
+        raise ValueError(f"every prompt is longer than max_prompt_length={max_prompt_length}")
+    return kept, dropped
+
+
 def _dataset(rows: list[Row]):
     """The prompts as a `datasets.Dataset`. One user message per row, with every column alongside."""
     from datasets import Dataset  # heavy: imported only when training
@@ -176,6 +205,8 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
         model_id, torch_dtype=torch.float16 if tcfg["fp16"] else torch.float32,
         device_map="auto", attn_implementation="eager")
     policy.config.pad_token_id = tokenizer.pad_token_id
+
+    rows, dropped = drop_overlong(rows, tokenizer, tcfg["max_prompt_length"])
 
     peft_config = LoraConfig(r=int(cfg["lora"]["r"]), lora_alpha=int(cfg["lora"]["alpha"]),
                              lora_dropout=float(cfg["lora"]["dropout"]),
@@ -253,6 +284,7 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
 
     summary = {
         "model": model_id, "train_file": str(train_file), "prompts": len(rows),
+        "prompts_dropped_as_too_long": dropped,
         "steps": int(tcfg["max_steps"]), "effective_batch": effective_batch(tcfg),
         "completions_scored": len(scores),
         "behaviour": _behaviour(scores),
