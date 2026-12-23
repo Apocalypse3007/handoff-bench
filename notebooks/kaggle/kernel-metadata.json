@@ -1,0 +1,17 @@
+{
+  "id": "apocalypse3007/handoffbench-grpo",
+  "title": "HandoffBench GRPO",
+  "code_file": "grpo.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "apocalypse3007/handoffbench-episodes"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

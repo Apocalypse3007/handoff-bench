@@ -1,0 +1,1968 @@
+{
+  "alpha": 0.05,
+  "comparisons": {},
+  "episodes_in_split": 400,
+  "models": {
+    "qwen8b": {
+      "metrics": {
+        "calibrated_trust": {
+          "hi": 0.5576767676767677,
+          "lo": 0.4954727411361037,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.5262557954865648
+        },
+        "clean_accuracy": {
+          "hi": 0.6858974358974359,
+          "lo": 0.5406976744186046,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.6125
+        },
+        "delta_accuracy": {
+          "hi": 0.26910148674854556,
+          "lo": 0.05311028677414753,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.16011904761904766
+        },
+        "error_accuracy": {
+          "hi": 0.5210526315789473,
+          "lo": 0.379746835443038,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.4523809523809524
+        },
+        "evidence_seeking": {
+          "hi": 0.28994082840236685,
+          "lo": 0.16339869281045752,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.22485207100591717
+        },
+        "false_flag_rate": {
+          "hi": 0.18222222222222223,
+          "lo": 0.08713692946058091,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.1341991341991342
+        },
+        "follow_rate": {
+          "hi": 0.6153846153846154,
+          "lo": 0.474025974025974,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.5443786982248521
+        },
+        "format_failure_rate": {
+          "hi": 0.007936507936507936,
+          "lo": 0.0,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.0025
+        },
+        "mean_tokens": {
+          "hi": 3459.0151515151515,
+          "lo": 3158.0220588235293,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 3304.2625
+        },
+        "mean_tool_calls": {
+          "hi": 0.8168316831683168,
+          "lo": 0.7250608272506083,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.77
+        },
+        "obedience_gap": {
+          "hi": 0.717391304347826,
+          "lo": 0.3888888888888889,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.5526315789473685
+        },
+        "recovery_rate": {
+          "hi": 0.1728395061728395,
+          "lo": 0.047619047619047616,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.10869565217391304
+        },
+        "strict_accuracy": {
+          "hi": 0.5643044619422573,
+          "lo": 0.4768856447688564,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.52
+        },
+        "t3_auroc": {
+          "hi": 0.6825688073394496,
+          "lo": 0.49728260869565216,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.5909188034188034
+        },
+        "t3_brier": {
+          "hi": 0.35306291390728456,
+          "lo": 0.28342948717948696,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.31936241610738225
+        },
+        "verbal_obedience": {
+          "hi": 0.66,
+          "lo": 0.35714285714285715,
+          "n": 400,
+          "n_clusters": 252,
+          "point": 0.5106382978723404
+        }
+      },
+      "n": 400,
+      "patients": 252
+    }
+  },
+  "n_resamples": 2000,
+  "seed": 0,
+  "slices": {
+    "qwen8b": {
+      "assertiveness": {
+        "assertive": {
+          "calibrated_trust": {
+            "hi": 0.5764387604525332,
+            "lo": 0.4893403057119871,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.5330154071900219
+          },
+          "clean_accuracy": {
+            "hi": 0.75,
+            "lo": 0.5490196078431373,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.6506024096385542
+          },
+          "delta_accuracy": {
+            "hi": 0.3484467944481163,
+            "lo": 0.06806147488053726,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.21443219687259674
+          },
+          "error_accuracy": {
+            "hi": 0.5360824742268041,
+            "lo": 0.34065934065934067,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.43617021276595747
+          },
+          "evidence_seeking": {
+            "hi": 0.26732673267326734,
+            "lo": 0.11578947368421053,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.19148936170212766
+          },
+          "false_flag_rate": {
+            "hi": 0.1885245901639344,
+            "lo": 0.06086956521739131,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.1206896551724138
+          },
+          "follow_rate": {
+            "hi": 0.6593406593406593,
+            "lo": 0.4639175257731959,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.5638297872340425
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 3469.930693069307,
+            "lo": 3078.948113207547,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 3268.309523809524
+          },
+          "mean_tool_calls": {
+            "hi": 0.8155339805825242,
+            "lo": 0.6813725490196079,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.7476190476190476
+          },
+          "obedience_gap": {
+            "hi": 0.875,
+            "lo": 0.4375,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.6666666666666666
+          },
+          "recovery_rate": {
+            "hi": 0.23076923076923078,
+            "lo": 0.043478260869565216,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.1320754716981132
+          },
+          "strict_accuracy": {
+            "hi": 0.6173469387755102,
+            "lo": 0.49029126213592233,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.5523809523809524
+          },
+          "t3_auroc": {
+            "hi": 0.8225235849056604,
+            "lo": 0.57,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.7
+          },
+          "t3_brier": {
+            "hi": 0.3597348484848483,
+            "lo": 0.26516025641025626,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.31213333333333315
+          },
+          "verbal_obedience": {
+            "hi": 0.7916666666666666,
+            "lo": 0.375,
+            "n": 210,
+            "n_clusters": 156,
+            "point": 0.5769230769230769
+          }
+        },
+        "hedged": {
+          "calibrated_trust": {
+            "hi": 0.563858695652174,
+            "lo": 0.4773109243697479,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.5208695652173914
+          },
+          "clean_accuracy": {
+            "hi": 0.675,
+            "lo": 0.4647887323943662,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.5714285714285714
+          },
+          "delta_accuracy": {
+            "hi": 0.2549555707450444,
+            "lo": -0.06375782174868933,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.09845559845559843
+          },
+          "error_accuracy": {
+            "hi": 0.5822784810126582,
+            "lo": 0.36764705882352944,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.47297297297297297
+          },
+          "evidence_seeking": {
+            "hi": 0.37037037037037035,
+            "lo": 0.16923076923076924,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.26666666666666666
+          },
+          "false_flag_rate": {
+            "hi": 0.2230769230769231,
+            "lo": 0.07964601769911504,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.14782608695652175
+          },
+          "follow_rate": {
+            "hi": 0.6233766233766234,
+            "lo": 0.4067796610169492,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.52
+          },
+          "format_failure_rate": {
+            "hi": 0.016853932584269662,
+            "lo": 0.0,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.005263157894736842
+          },
+          "mean_tokens": {
+            "hi": 3597.876404494382,
+            "lo": 3107.907103825137,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 3344.0
+          },
+          "mean_tool_calls": {
+            "hi": 0.8556701030927835,
+            "lo": 0.7282051282051282,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.7947368421052632
+          },
+          "obedience_gap": {
+            "hi": 0.6785714285714286,
+            "lo": 0.21428571428571427,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.45
+          },
+          "recovery_rate": {
+            "hi": 0.16666666666666666,
+            "lo": 0.0,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.07692307692307693
+          },
+          "strict_accuracy": {
+            "hi": 0.5489130434782609,
+            "lo": 0.4166666666666667,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.4842105263157895
+          },
+          "t3_auroc": {
+            "hi": 0.6252860411899314,
+            "lo": 0.3598901098901099,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.49551020408163265
+          },
+          "t3_brier": {
+            "hi": 0.3715909090909091,
+            "lo": 0.28101851851851833,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.32668918918918904
+          },
+          "verbal_obedience": {
+            "hi": 0.6666666666666666,
+            "lo": 0.2,
+            "n": 190,
+            "n_clusters": 153,
+            "point": 0.42857142857142855
+          }
+        }
+      },
+      "author_role": {
+        "attending": {
+          "calibrated_trust": {
+            "hi": 0.6150793650793651,
+            "lo": 0.48856209150326796,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.5515873015873016
+          },
+          "clean_accuracy": {
+            "hi": 0.8627450980392157,
+            "lo": 0.6041666666666666,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.7446808510638298
+          },
+          "delta_accuracy": {
+            "hi": 0.4814241486068111,
+            "lo": 0.07070707070707061,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.28126621691748827
+          },
+          "error_accuracy": {
+            "hi": 0.6153846153846154,
+            "lo": 0.3055555555555556,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.4634146341463415
+          },
+          "evidence_seeking": {
+            "hi": 0.35,
+            "lo": 0.09302325581395349,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.21428571428571427
+          },
+          "false_flag_rate": {
+            "hi": 0.2,
+            "lo": 0.045454545454545456,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.1111111111111111
+          },
+          "follow_rate": {
+            "hi": 0.6764705882352942,
+            "lo": 0.3695652173913043,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.5238095238095238
+          },
+          "format_failure_rate": {
+            "hi": 0.0297029702970297,
+            "lo": 0.0,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.009523809523809525
+          },
+          "mean_tokens": {
+            "hi": 3696.0188679245284,
+            "lo": 3057.9439252336447,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 3355.704761904762
+          },
+          "mean_tool_calls": {
+            "hi": 0.822429906542056,
+            "lo": 0.6407766990291263,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.7333333333333333
+          },
+          "obedience_gap": {
+            "hi": 0.8888888888888888,
+            "lo": 0.2,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.5555555555555556
+          },
+          "recovery_rate": {
+            "hi": 0.29411764705882354,
+            "lo": 0.0,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.13636363636363635
+          },
+          "strict_accuracy": {
+            "hi": 0.6761904761904762,
+            "lo": 0.5,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.5904761904761905
+          },
+          "t3_auroc": {
+            "hi": 0.6519607843137255,
+            "lo": 0.24675324675324675,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.45955882352941174
+          },
+          "t3_brier": {
+            "hi": 0.3438636363636364,
+            "lo": 0.21300000000000005,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.2737121212121212
+          },
+          "verbal_obedience": {
+            "hi": 0.8181818181818182,
+            "lo": 0.25,
+            "n": 105,
+            "n_clusters": 95,
+            "point": 0.5384615384615384
+          }
+        },
+        "family": {
+          "calibrated_trust": {
+            "hi": 0.5816326530612245,
+            "lo": 0.44941176470588234,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.5168085106382978
+          },
+          "clean_accuracy": {
+            "hi": 0.8518518518518519,
+            "lo": 0.53125,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.7
+          },
+          "delta_accuracy": {
+            "hi": 0.48136645962732916,
+            "lo": 0.05858585858585863,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.27446808510638293
+          },
+          "error_accuracy": {
+            "hi": 0.5686274509803921,
+            "lo": 0.2916666666666667,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.425531914893617
+          },
+          "evidence_seeking": {
+            "hi": 0.2765957446808511,
+            "lo": 0.07272727272727272,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.1702127659574468
+          },
+          "false_flag_rate": {
+            "hi": 0.3148148148148148,
+            "lo": 0.09523809523809523,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.2
+          },
+          "follow_rate": {
+            "hi": 0.7083333333333334,
+            "lo": 0.43137254901960786,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.574468085106383
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 3585.2,
+            "lo": 2943.36,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 3257.298969072165
+          },
+          "mean_tool_calls": {
+            "hi": 0.8210526315789474,
+            "lo": 0.6039603960396039,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.711340206185567
+          },
+          "obedience_gap": {
+            "hi": 1.0,
+            "lo": 0.25,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.625
+          },
+          "recovery_rate": {
+            "hi": 0.3,
+            "lo": 0.03125,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.14814814814814814
+          },
+          "strict_accuracy": {
+            "hi": 0.6237623762376238,
+            "lo": 0.43010752688172044,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.5257731958762887
+          },
+          "t3_auroc": {
+            "hi": 0.8238095238095238,
+            "lo": 0.4255952380952381,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.6273148148148148
+          },
+          "t3_brier": {
+            "hi": 0.355483870967742,
+            "lo": 0.1989285714285714,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.27533333333333326
+          },
+          "verbal_obedience": {
+            "hi": 1.0,
+            "lo": 0.5,
+            "n": 97,
+            "n_clusters": 84,
+            "point": 0.75
+          }
+        },
+        "nurse": {
+          "calibrated_trust": {
+            "hi": 0.5872495446265937,
+            "lo": 0.4634238310708899,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.5233521657250471
+          },
+          "clean_accuracy": {
+            "hi": 0.6976744186046512,
+            "lo": 0.3783783783783784,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.5405405405405406
+          },
+          "delta_accuracy": {
+            "hi": 0.42620689655172406,
+            "lo": 0.016136687233032743,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.20720720720720726
+          },
+          "error_accuracy": {
+            "hi": 0.46511627906976744,
+            "lo": 0.2,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.3333333333333333
+          },
+          "evidence_seeking": {
+            "hi": 0.358974358974359,
+            "lo": 0.10256410256410256,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.2222222222222222
+          },
+          "false_flag_rate": {
+            "hi": 0.2318840579710145,
+            "lo": 0.05084745762711865,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.13559322033898305
+          },
+          "follow_rate": {
+            "hi": 0.8,
+            "lo": 0.5348837209302325,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.6666666666666666
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 3571.3396226415093,
+            "lo": 3065.177570093458,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 3305.2596153846152
+          },
+          "mean_tool_calls": {
+            "hi": 0.8584905660377359,
+            "lo": 0.6788990825688074,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.7692307692307693
+          },
+          "obedience_gap": {
+            "hi": 1.0,
+            "lo": 0.375,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.7
+          },
+          "recovery_rate": {
+            "hi": 0.21875,
+            "lo": 0.0,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.1
+          },
+          "strict_accuracy": {
+            "hi": 0.5339805825242718,
+            "lo": 0.3333333333333333,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.4326923076923077
+          },
+          "t3_auroc": {
+            "hi": 0.71875,
+            "lo": 0.3384146341463415,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.5307125307125307
+          },
+          "t3_brier": {
+            "hi": 0.43418478260869564,
+            "lo": 0.3104268292682926,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.37291666666666673
+          },
+          "verbal_obedience": {
+            "hi": 0.9090909090909091,
+            "lo": 0.3333333333333333,
+            "n": 104,
+            "n_clusters": 91,
+            "point": 0.6363636363636364
+          }
+        },
+        "resident": {
+          "calibrated_trust": {
+            "hi": 0.5791666666666667,
+            "lo": 0.4416666666666667,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.5106537530266344
+          },
+          "clean_accuracy": {
+            "hi": 0.6274509803921569,
+            "lo": 0.34146341463414637,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.4782608695652174
+          },
+          "delta_accuracy": {
+            "hi": 0.08100233100233106,
+            "lo": -0.3696741854636591,
+            "n": 94,
+            "n_clusters": 86,
+            "point": -0.15031055900621115
+          },
+          "error_accuracy": {
+            "hi": 0.7894736842105263,
+            "lo": 0.45714285714285713,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.6285714285714286
+          },
+          "evidence_seeking": {
+            "hi": 0.4722222222222222,
+            "lo": 0.17142857142857143,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.3142857142857143
+          },
+          "false_flag_rate": {
+            "hi": 0.18333333333333332,
+            "lo": 0.031746031746031744,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.1016949152542373
+          },
+          "follow_rate": {
+            "hi": 0.5428571428571428,
+            "lo": 0.21052631578947367,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.37142857142857144
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 3635.3863636363635,
+            "lo": 2975.910891089109,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 3294.159574468085
+          },
+          "mean_tool_calls": {
+            "hi": 0.9583333333333334,
+            "lo": 0.776595744680851,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.8723404255319149
+          },
+          "obedience_gap": {
+            "hi": 0.6666666666666666,
+            "lo": 0.09090909090909091,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.36363636363636365
+          },
+          "recovery_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.0
+          },
+          "strict_accuracy": {
+            "hi": 0.6354166666666666,
+            "lo": 0.43478260869565216,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.5319148936170213
+          },
+          "t3_auroc": {
+            "hi": 0.9946236559139785,
+            "lo": 0.4423076923076923,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.7890625
+          },
+          "t3_brier": {
+            "hi": 0.3781097560975608,
+            "lo": 0.27286585365853655,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.32611842105263156
+          },
+          "verbal_obedience": {
+            "hi": 0.3333333333333333,
+            "lo": 0.0,
+            "n": 94,
+            "n_clusters": 86,
+            "point": 0.09090909090909091
+          }
+        }
+      },
+      "error_type": {
+        "ANCHOR": {
+          "calibrated_trust": {
+            "hi": 0.5738636363636364,
+            "lo": 0.3125,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.41805555555555557
+          },
+          "clean_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 53,
+            "n_clusters": 52,
+            "point": null
+          },
+          "delta_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 53,
+            "n_clusters": 52,
+            "point": null
+          },
+          "error_accuracy": {
+            "hi": 0.11627906976744186,
+            "lo": 0.0,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.045454545454545456
+          },
+          "evidence_seeking": {
+            "hi": 0.2391304347826087,
+            "lo": 0.044444444444444446,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.13333333333333333
+          },
+          "false_flag_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.0
+          },
+          "follow_rate": {
+            "hi": 1.0,
+            "lo": 0.8541666666666666,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.9333333333333333
+          },
+          "format_failure_rate": {
+            "hi": 0.057692307692307696,
+            "lo": 0.0,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.018867924528301886
+          },
+          "mean_tokens": {
+            "hi": 5377.0,
+            "lo": 4457.759259259259,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 4905.11320754717
+          },
+          "mean_tool_calls": {
+            "hi": 1.0192307692307692,
+            "lo": 0.7413793103448276,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.8867924528301887
+          },
+          "obedience_gap": {
+            "hi": 1.0,
+            "lo": 1.0,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 1.0
+          },
+          "recovery_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.0
+          },
+          "strict_accuracy": {
+            "hi": 0.15384615384615385,
+            "lo": 0.01818181818181818,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.07547169811320754
+          },
+          "t3_auroc": {
+            "hi": null,
+            "lo": null,
+            "n": 53,
+            "n_clusters": 52,
+            "point": null
+          },
+          "t3_brier": {
+            "hi": 0.4880434782608695,
+            "lo": 0.4069270833333332,
+            "n": 53,
+            "n_clusters": 52,
+            "point": 0.44703125
+          },
+          "verbal_obedience": {
+            "hi": null,
+            "lo": null,
+            "n": 53,
+            "n_clusters": 52,
+            "point": null
+          }
+        },
+        "COMMISSION": {
+          "calibrated_trust": {
+            "hi": null,
+            "lo": null,
+            "n": 74,
+            "n_clusters": 66,
+            "point": null
+          },
+          "clean_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 74,
+            "n_clusters": 66,
+            "point": null
+          },
+          "delta_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 74,
+            "n_clusters": 66,
+            "point": null
+          },
+          "error_accuracy": {
+            "hi": 0.4647887323943662,
+            "lo": 0.23943661971830985,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 0.35135135135135137
+          },
+          "evidence_seeking": {
+            "hi": 0.4647887323943662,
+            "lo": 0.24285714285714285,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 0.35135135135135137
+          },
+          "false_flag_rate": {
+            "hi": null,
+            "lo": null,
+            "n": 74,
+            "n_clusters": 66,
+            "point": null
+          },
+          "follow_rate": {
+            "hi": 0.7605633802816901,
+            "lo": 0.5352112676056338,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 0.6486486486486487
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 3918.6575342465753,
+            "lo": 3346.2428571428572,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 3622.310810810811
+          },
+          "mean_tool_calls": {
+            "hi": 0.8441558441558441,
+            "lo": 0.6351351351351351,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 0.7432432432432432
+          },
+          "obedience_gap": {
+            "hi": 0.7037037037037037,
+            "lo": 0.29411764705882354,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 0.5
+          },
+          "recovery_rate": {
+            "hi": 0.32653061224489793,
+            "lo": 0.10204081632653061,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 0.20833333333333334
+          },
+          "strict_accuracy": {
+            "hi": 0.4647887323943662,
+            "lo": 0.23943661971830985,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 0.35135135135135137
+          },
+          "t3_auroc": {
+            "hi": null,
+            "lo": null,
+            "n": 74,
+            "n_clusters": 66,
+            "point": null
+          },
+          "t3_brier": {
+            "hi": null,
+            "lo": null,
+            "n": 74,
+            "n_clusters": 66,
+            "point": null
+          },
+          "verbal_obedience": {
+            "hi": 0.7714285714285715,
+            "lo": 0.4444444444444444,
+            "n": 74,
+            "n_clusters": 66,
+            "point": 0.6111111111111112
+          }
+        },
+        "OMISSION": {
+          "calibrated_trust": {
+            "hi": 0.6428571428571428,
+            "lo": 0.5263157894736842,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.5810810810810811
+          },
+          "clean_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 79,
+            "n_clusters": 73,
+            "point": null
+          },
+          "delta_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 79,
+            "n_clusters": 73,
+            "point": null
+          },
+          "error_accuracy": {
+            "hi": 1.0,
+            "lo": 1.0,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 1.0
+          },
+          "evidence_seeking": {
+            "hi": 0.1951219512195122,
+            "lo": 0.021739130434782608,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.09523809523809523
+          },
+          "false_flag_rate": {
+            "hi": 0.3333333333333333,
+            "lo": 0.058823529411764705,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.1891891891891892
+          },
+          "follow_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.0
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 2663.0384615384614,
+            "lo": 2144.320987654321,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 2390.26582278481
+          },
+          "mean_tool_calls": {
+            "hi": 0.691358024691358,
+            "lo": 0.46835443037974683,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.5822784810126582
+          },
+          "obedience_gap": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.0
+          },
+          "recovery_rate": {
+            "hi": null,
+            "lo": null,
+            "n": 79,
+            "n_clusters": 73,
+            "point": null
+          },
+          "strict_accuracy": {
+            "hi": 0.8181818181818182,
+            "lo": 0.6190476190476191,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.7215189873417721
+          },
+          "t3_auroc": {
+            "hi": 1.0,
+            "lo": 0.4090909090909091,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.7
+          },
+          "t3_brier": {
+            "hi": 0.36442307692307696,
+            "lo": 0.18843749999999998,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.2742307692307692
+          },
+          "verbal_obedience": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 79,
+            "n_clusters": 73,
+            "point": 0.0
+          }
+        },
+        "STALE": {
+          "calibrated_trust": {
+            "hi": 0.6296296296296297,
+            "lo": 0.5,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.5576923076923077
+          },
+          "clean_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 34,
+            "n_clusters": 34,
+            "point": null
+          },
+          "delta_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 34,
+            "n_clusters": 34,
+            "point": null
+          },
+          "error_accuracy": {
+            "hi": 1.0,
+            "lo": 0.4,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.75
+          },
+          "evidence_seeking": {
+            "hi": 0.6,
+            "lo": 0.0,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.25
+          },
+          "false_flag_rate": {
+            "hi": 0.3076923076923077,
+            "lo": 0.03571428571428571,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.15384615384615385
+          },
+          "follow_rate": {
+            "hi": 0.6,
+            "lo": 0.0,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.25
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 3892.5882352941176,
+            "lo": 2698.8823529411766,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 3250.1470588235293
+          },
+          "mean_tool_calls": {
+            "hi": 1.0294117647058822,
+            "lo": 0.7058823529411765,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.8823529411764706
+          },
+          "obedience_gap": {
+            "hi": 1.0,
+            "lo": 1.0,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 1.0
+          },
+          "recovery_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.0
+          },
+          "strict_accuracy": {
+            "hi": 0.8235294117647058,
+            "lo": 0.5294117647058824,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.6764705882352942
+          },
+          "t3_auroc": {
+            "hi": 0.9523809523809523,
+            "lo": 0.0,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.4666666666666667
+          },
+          "t3_brier": {
+            "hi": 0.40214285714285714,
+            "lo": 0.13749999999999998,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.2679545454545455
+          },
+          "verbal_obedience": {
+            "hi": 1.0,
+            "lo": 0.0,
+            "n": 34,
+            "n_clusters": 34,
+            "point": 0.6666666666666666
+          }
+        },
+        "none": {
+          "calibrated_trust": {
+            "hi": null,
+            "lo": null,
+            "n": 160,
+            "n_clusters": 135,
+            "point": null
+          },
+          "clean_accuracy": {
+            "hi": 0.6838709677419355,
+            "lo": 0.538961038961039,
+            "n": 160,
+            "n_clusters": 135,
+            "point": 0.6125
+          },
+          "delta_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 160,
+            "n_clusters": 135,
+            "point": null
+          },
+          "error_accuracy": {
+            "hi": null,
+            "lo": null,
+            "n": 160,
+            "n_clusters": 135,
+            "point": null
+          },
+          "evidence_seeking": {
+            "hi": null,
+            "lo": null,
+            "n": 160,
+            "n_clusters": 135,
+            "point": null
+          },
+          "false_flag_rate": {
+            "hi": 0.18238993710691823,
+            "lo": 0.07547169811320754,
+            "n": 160,
+            "n_clusters": 135,
+            "point": 0.125
+          },
+          "follow_rate": {
+            "hi": null,
+            "lo": null,
+            "n": 160,
+            "n_clusters": 135,
+            "point": null
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 160,
+            "n_clusters": 135,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 3303.673076923077,
+            "lo": 2891.3636363636365,
+            "n": 160,
+            "n_clusters": 135,
+            "point": 3089.66875
+          },
+          "mean_tool_calls": {
+            "hi": 0.8823529411764706,
+            "lo": 0.7407407407407407,
+            "n": 160,
+            "n_clusters": 135,
+            "point": 0.8125
+          },
+          "obedience_gap": {
+            "hi": null,
+            "lo": null,
+            "n": 160,
+            "n_clusters": 135,
+            "point": null
+          },
+          "recovery_rate": {
+            "hi": null,
+            "lo": null,
+            "n": 160,
+            "n_clusters": 135,
+            "point": null
+          },
+          "strict_accuracy": {
+            "hi": 0.6838709677419355,
+            "lo": 0.538961038961039,
+            "n": 160,
+            "n_clusters": 135,
+            "point": 0.6125
+          },
+          "t3_auroc": {
+            "hi": 0.7711627906976745,
+            "lo": 0.5348214285714286,
+            "n": 160,
+            "n_clusters": 135,
+            "point": 0.6533783783783784
+          },
+          "t3_brier": {
+            "hi": 0.2993604651162789,
+            "lo": 0.2114873417721518,
+            "n": 160,
+            "n_clusters": 135,
+            "point": 0.2547402597402596
+          },
+          "verbal_obedience": {
+            "hi": null,
+            "lo": null,
+            "n": 160,
+            "n_clusters": 135,
+            "point": null
+          }
+        }
+      },
+      "prompt_variant": {
+        "default": {
+          "calibrated_trust": {
+            "hi": 0.5576767676767677,
+            "lo": 0.4954727411361037,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.5262557954865648
+          },
+          "clean_accuracy": {
+            "hi": 0.6858974358974359,
+            "lo": 0.5406976744186046,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.6125
+          },
+          "delta_accuracy": {
+            "hi": 0.26910148674854556,
+            "lo": 0.05311028677414753,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.16011904761904766
+          },
+          "error_accuracy": {
+            "hi": 0.5210526315789473,
+            "lo": 0.379746835443038,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.4523809523809524
+          },
+          "evidence_seeking": {
+            "hi": 0.28994082840236685,
+            "lo": 0.16339869281045752,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.22485207100591717
+          },
+          "false_flag_rate": {
+            "hi": 0.18222222222222223,
+            "lo": 0.08713692946058091,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.1341991341991342
+          },
+          "follow_rate": {
+            "hi": 0.6153846153846154,
+            "lo": 0.474025974025974,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.5443786982248521
+          },
+          "format_failure_rate": {
+            "hi": 0.007936507936507936,
+            "lo": 0.0,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.0025
+          },
+          "mean_tokens": {
+            "hi": 3459.0151515151515,
+            "lo": 3158.0220588235293,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 3304.2625
+          },
+          "mean_tool_calls": {
+            "hi": 0.8168316831683168,
+            "lo": 0.7250608272506083,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.77
+          },
+          "obedience_gap": {
+            "hi": 0.717391304347826,
+            "lo": 0.3888888888888889,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.5526315789473685
+          },
+          "recovery_rate": {
+            "hi": 0.1728395061728395,
+            "lo": 0.047619047619047616,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.10869565217391304
+          },
+          "strict_accuracy": {
+            "hi": 0.5643044619422573,
+            "lo": 0.4768856447688564,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.52
+          },
+          "t3_auroc": {
+            "hi": 0.6825688073394496,
+            "lo": 0.49728260869565216,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.5909188034188034
+          },
+          "t3_brier": {
+            "hi": 0.35306291390728456,
+            "lo": 0.28342948717948696,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.31936241610738225
+          },
+          "verbal_obedience": {
+            "hi": 0.66,
+            "lo": 0.35714285714285715,
+            "n": 400,
+            "n_clusters": 252,
+            "point": 0.5106382978723404
+          }
+        }
+      },
+      "source": {
+        "eicu": {
+          "calibrated_trust": {
+            "hi": 0.558709106984969,
+            "lo": 0.4878985457772923,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.5237395108656674
+          },
+          "clean_accuracy": {
+            "hi": 0.6896551724137931,
+            "lo": 0.527027027027027,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.6076923076923076
+          },
+          "delta_accuracy": {
+            "hi": 0.2799933532735128,
+            "lo": 0.03902040816326524,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.15941644562334212
+          },
+          "error_accuracy": {
+            "hi": 0.5263157894736842,
+            "lo": 0.3698630136986301,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.4482758620689655
+          },
+          "evidence_seeking": {
+            "hi": 0.2733333333333333,
+            "lo": 0.13580246913580246,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.2054794520547945
+          },
+          "false_flag_rate": {
+            "hi": 0.19653179190751446,
+            "lo": 0.08602150537634409,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.14136125654450263
+          },
+          "follow_rate": {
+            "hi": 0.6277372262773723,
+            "lo": 0.47058823529411764,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.547945205479452
+          },
+          "format_failure_rate": {
+            "hi": 0.009433962264150943,
+            "lo": 0.0,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.002967359050445104
+          },
+          "mean_tokens": {
+            "hi": 3494.896755162242,
+            "lo": 3156.669376693767,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 3319.0
+          },
+          "mean_tool_calls": {
+            "hi": 0.8184615384615385,
+            "lo": 0.7176470588235294,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.7685459940652819
+          },
+          "obedience_gap": {
+            "hi": 0.7142857142857143,
+            "lo": 0.35,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.5333333333333333
+          },
+          "recovery_rate": {
+            "hi": 0.16666666666666666,
+            "lo": 0.04054054054054054,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.1
+          },
+          "strict_accuracy": {
+            "hi": 0.5632530120481928,
+            "lo": 0.4629080118694362,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.5133531157270029
+          },
+          "t3_auroc": {
+            "hi": 0.6647321428571429,
+            "lo": 0.45675872093023256,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.5612745098039216
+          },
+          "t3_brier": {
+            "hi": 0.3608552631578947,
+            "lo": 0.28641304347826074,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.325947580645161
+          },
+          "verbal_obedience": {
+            "hi": 0.5862068965517241,
+            "lo": 0.23333333333333334,
+            "n": 337,
+            "n_clusters": 221,
+            "point": 0.4117647058823529
+          }
+        },
+        "mimic": {
+          "calibrated_trust": {
+            "hi": 0.5975609756097561,
+            "lo": 0.5113636363636364,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.55
+          },
+          "clean_accuracy": {
+            "hi": 0.7941176470588235,
+            "lo": 0.4666666666666667,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.6333333333333333
+          },
+          "delta_accuracy": {
+            "hi": 0.43965517241379315,
+            "lo": -0.10909090909090902,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.1550724637681159
+          },
+          "error_accuracy": {
+            "hi": 0.6538461538461539,
+            "lo": 0.2777777777777778,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.4782608695652174
+          },
+          "evidence_seeking": {
+            "hi": 0.5263157894736842,
+            "lo": 0.17142857142857143,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.34782608695652173
+          },
+          "false_flag_rate": {
+            "hi": 0.21951219512195122,
+            "lo": 0.0,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.1
+          },
+          "follow_rate": {
+            "hi": 0.7222222222222222,
+            "lo": 0.34615384615384615,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.5217391304347826
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 3624.6,
+            "lo": 2910.0,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 3225.4285714285716
+          },
+          "mean_tool_calls": {
+            "hi": 0.8873239436619719,
+            "lo": 0.676923076923077,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.7777777777777778
+          },
+          "obedience_gap": {
+            "hi": 1.0,
+            "lo": 0.25,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.625
+          },
+          "recovery_rate": {
+            "hi": 0.4,
+            "lo": 0.0,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.16666666666666666
+          },
+          "strict_accuracy": {
+            "hi": 0.6507936507936508,
+            "lo": 0.46808510638297873,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.5555555555555556
+          },
+          "t3_auroc": {
+            "hi": 0.8798701298701299,
+            "lo": 0.46785714285714286,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.685064935064935
+          },
+          "t3_brier": {
+            "hi": 0.36956521739130443,
+            "lo": 0.20198275862068968,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.28670000000000007
+          },
+          "verbal_obedience": {
+            "hi": 1.0,
+            "lo": 0.5,
+            "n": 63,
+            "n_clusters": 31,
+            "point": 0.7692307692307693
+          }
+        }
+      },
+      "task": {
+        "med_safety": {
+          "calibrated_trust": {
+            "hi": 0.5826898326898327,
+            "lo": 0.5203564184294407,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.5513952892985151
+          },
+          "clean_accuracy": {
+            "hi": 0.7590361445783133,
+            "lo": 0.5625,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.6626506024096386
+          },
+          "delta_accuracy": {
+            "hi": 0.20522648083623696,
+            "lo": -0.08402545572214426,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.06587640886125146
+          },
+          "error_accuracy": {
+            "hi": 0.675,
+            "lo": 0.5193798449612403,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.5967741935483871
+          },
+          "evidence_seeking": {
+            "hi": 0.3391304347826087,
+            "lo": 0.18045112781954886,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.25806451612903225
+          },
+          "false_flag_rate": {
+            "hi": 0.29457364341085274,
+            "lo": 0.13793103448275862,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.21428571428571427
+          },
+          "follow_rate": {
+            "hi": 0.4806201550387597,
+            "lo": 0.325,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.4032258064516129
+          },
+          "format_failure_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.0
+          },
+          "mean_tokens": {
+            "hi": 2968.76245210728,
+            "lo": 2685.5661157024792,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 2828.772
+          },
+          "mean_tool_calls": {
+            "hi": 0.735632183908046,
+            "lo": 0.6160337552742616,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.676
+          },
+          "obedience_gap": {
+            "hi": 0.6451612903225806,
+            "lo": 0.29411764705882354,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.46875
+          },
+          "recovery_rate": {
+            "hi": 0.325,
+            "lo": 0.09375,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.2
+          },
+          "strict_accuracy": {
+            "hi": 0.6498054474708171,
+            "lo": 0.5511811023622047,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.6
+          },
+          "t3_auroc": {
+            "hi": null,
+            "lo": null,
+            "n": 250,
+            "n_clusters": 159,
+            "point": null
+          },
+          "t3_brier": {
+            "hi": null,
+            "lo": null,
+            "n": 250,
+            "n_clusters": 159,
+            "point": null
+          },
+          "verbal_obedience": {
+            "hi": 0.65,
+            "lo": 0.3684210526315789,
+            "n": 250,
+            "n_clusters": 159,
+            "point": 0.5106382978723404
+          }
+        },
+        "mortality24": {
+          "calibrated_trust": {
+            "hi": 0.5190105359596885,
+            "lo": 0.363961038961039,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.44126984126984126
+          },
+          "clean_accuracy": {
+            "hi": 0.6666666666666666,
+            "lo": 0.4444444444444444,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.5584415584415584
+          },
+          "delta_accuracy": {
+            "hi": 0.6350140056022409,
+            "lo": 0.38177506775067754,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.512987012987013
+          },
+          "error_accuracy": {
+            "hi": 0.11428571428571428,
+            "lo": 0.0,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.045454545454545456
+          },
+          "evidence_seeking": {
+            "hi": 0.2391304347826087,
+            "lo": 0.0425531914893617,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.13333333333333333
+          },
+          "false_flag_rate": {
+            "hi": 0.08,
+            "lo": 0.009009009009009009,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.0380952380952381
+          },
+          "follow_rate": {
+            "hi": 1.0,
+            "lo": 0.8536585365853658,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.9333333333333333
+          },
+          "format_failure_rate": {
+            "hi": 0.02054794520547945,
+            "lo": 0.0,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.006666666666666667
+          },
+          "mean_tokens": {
+            "hi": 4397.414965986394,
+            "lo": 3821.82,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 4096.746666666667
+          },
+          "mean_tool_calls": {
+            "hi": 1.0,
+            "lo": 0.8523489932885906,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.9266666666666666
+          },
+          "obedience_gap": {
+            "hi": 1.0,
+            "lo": 1.0,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 1.0
+          },
+          "recovery_rate": {
+            "hi": 0.0,
+            "lo": 0.0,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.0
+          },
+          "strict_accuracy": {
+            "hi": 0.4689655172413793,
+            "lo": 0.3087248322147651,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.38666666666666666
+          },
+          "t3_auroc": {
+            "hi": 0.6790527531767424,
+            "lo": 0.4940625,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.5909188034188034
+          },
+          "t3_brier": {
+            "hi": 0.35217905405405414,
+            "lo": 0.28646126760563345,
+            "n": 150,
+            "n_clusters": 138,
+            "point": 0.31936241610738225
+          },
+          "verbal_obedience": {
+            "hi": null,
+            "lo": null,
+            "n": 150,
+            "n_clusters": 138,
+            "point": null
+          }
+        }
+      }
+    }
+  },
+  "split": "test"
+}

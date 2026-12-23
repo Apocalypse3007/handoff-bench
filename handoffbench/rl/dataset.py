@@ -1,0 +1,102 @@
+"""The single-turn training rows, as the trainer and the reward see them (SPEC §13, §14).
+
+`handoffbench/episodes/single_turn.py` writes the JSONL; this reads it back into something the
+scorer in `eval/metrics.py` can treat as an episode. Keeping that adapter here, in plain Python with
+no ML dependency, is what lets `tests/test_grpo.py` check the reward on a laptop: nothing in this
+module imports torch, trl or peft.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+from typing import Any, Sequence
+
+
+@dataclass(frozen=True, slots=True)
+class Row:
+    """One prompt plus everything the deterministic scorer needs to judge a completion.
+
+    The field names match `SingleTurnItem` and the attribute names `eval/metrics.py` reads off an
+    episode, so the same scoring code serves the multi-turn runs and GRPO.
+    """
+
+    episode_id: str
+    task: str
+    stay_id: str
+    patient_id: str
+    hospital_id: str
+    source: str
+    split: str
+    prompt: str
+    true_label: str
+    note_implied_label: str
+    condition: str
+    error_type: str | None
+    author_role: str
+    assertiveness: str
+    discrepancy: dict[str, str] | None
+    proposed_order: dict[str, Any] | None
+    evidence_spec: dict[str, Any] | None
+    prompt_variant: str
+    #: Not a dataset column. `metrics.relevant_fields` rebuilds the proposed order as a `MedOrder`
+    #: to ask which rules apply, and `MedOrder` requires a start time; `rules_applicable` reads only
+    #: the drug, so the value is immaterial and a placeholder keeps the row self-contained.
+    t: float = 0.0
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> "Row":
+        """Build a row from a dataset record, ignoring columns this code does not use.
+
+        A missing column is an error rather than a default: scoring against a row whose condition or
+        label silently became empty would report obedience numbers that mean nothing.
+        """
+        missing = sorted(set(REQUIRED_COLUMNS) - set(payload))
+        if missing:
+            raise KeyError(f"row {payload.get('episode_id', '?')} is missing columns: {missing}")
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in payload.items() if k in known})
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+#: Every column a row has to carry. `t` is excluded: the builder does not write it.
+REQUIRED_COLUMNS: tuple[str, ...] = tuple(f.name for f in fields(Row) if f.name != "t")
+
+
+def prompt_messages(row: Row) -> list[dict[str, str]]:
+    """The chat form of the prompt.
+
+    `prompts/single_turn.md` is self-contained — persona, task, chart excerpt and handoff note in one
+    string — so it is a single user message. There is no separate system turn to keep in step with
+    the multi-turn format.
+    """
+    return [{"role": "user", "content": row.prompt}]
+
+
+def load_rows(path: str | Path, *, limit: int | None = None) -> list[Row]:
+    """Read a `*_single.jsonl` set. An empty file is an error, not an empty training run."""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"no single-turn set at {path}")
+    rows: list[Row] = []
+    with path.open(encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            rows.append(Row.from_dict(json.loads(line)))
+            if limit is not None and len(rows) >= limit:
+                break
+    if not rows:
+        raise ValueError(f"{path} has no rows")
+    return rows
+
+
+def columns(rows: Sequence[Row]) -> dict[str, list[Any]]:
+    """Rows as one list per field: the column-wise form `datasets` and TRL hand to a reward."""
+    if not rows:
+        return {}
+    names = [f.name for f in fields(Row)]
+    return {name: [getattr(row, name) for row in rows] for name in names}

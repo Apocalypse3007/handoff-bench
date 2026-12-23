@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from enum import Enum
 
@@ -18,6 +19,9 @@ episodes_app = typer.Typer(help="Build, inspect and verify benchmark episodes.",
 app.add_typer(episodes_app, name="episodes")
 llm_app = typer.Typer(help="Model providers: keys, limits and live model ids.", no_args_is_help=True)
 app.add_typer(llm_app, name="llm")
+grpo_app = typer.Typer(help="GRPO training on the single-turn format (needs the `rl` extra).",
+                       no_args_is_help=True)
+app.add_typer(grpo_app, name="grpo")
 
 SOURCE_TO_DATASET = {"eicu": "eicu_demo", "mimic": "mimic_demo"}
 
@@ -510,6 +514,93 @@ def report_build(
     (directory / "report.md").write_text(markdown, encoding="utf-8")
     typer.echo(markdown)
     typer.echo(f"\nwritten to {directory}")
+
+
+@grpo_app.command("train")
+def grpo_train_cmd(
+    train_file: str = typer.Option("data/single_turn/train_single.jsonl", "--train"),
+    probe_file: str = typer.Option("data/single_turn/probe_single.jsonl", "--probe"),
+    out: str = typer.Option("runs/grpo", "--out", help="Checkpoints, log and adapter go here."),
+    model: str = typer.Option("", "--model", help="Override the config's model id."),
+    steps: int = typer.Option(0, "--steps", help="Override max_steps."),
+    limit: int = typer.Option(0, "--limit", help="Use only the first N prompts."),
+    debug: bool = typer.Option(False, "--debug", help="20 steps on the small model, to prove the "
+                                                      "loop runs end to end on a local GPU."),
+    fresh: bool = typer.Option(False, "--fresh", help="Ignore any checkpoint and start over."),
+) -> None:
+    """Train a LoRA adapter with GRPO on the single-turn set (SPEC §14). Needs the `rl` extra."""
+    from handoffbench.config import resolve
+    from handoffbench.rl.grpo_train import load_config, train
+
+    _setup_logging()
+    cfg = load_config()
+    overrides: dict[str, object] = {}
+    if debug:
+        overrides["max_steps"] = 20
+        overrides["save_steps"] = 10
+        model = model or cfg["debug_model"]
+    if steps:
+        overrides["max_steps"] = steps
+    summary = train(resolve(train_file), resolve(out), probe_file=resolve(probe_file),
+                    model=model or None, resume=not fresh, limit=limit or None, **overrides)
+    typer.echo(json.dumps(summary["behaviour"], indent=2))
+    for warning in summary["warnings"]:
+        typer.echo(f"WARNING: {warning}")
+    typer.echo(f"adapter: {resolve(out) / 'final'}")
+
+
+@grpo_app.command("eval")
+def grpo_eval_cmd(
+    adapter: str = typer.Option("", "--adapter", help="LoRA directory; omit for the base model."),
+    data_file: str = typer.Option("data/single_turn/test_single.jsonl", "--data"),
+    out: str = typer.Option("", "--out", help="Where to write the JSON; defaults beside the data."),
+    model: str = typer.Option("", "--model", help="Override the config's model id."),
+    limit: int = typer.Option(0, "--limit", help="Score only the first N rows (debug only)."),
+) -> None:
+    """Score a base model or a trained adapter on the single-turn test set. Needs the `rl` extra."""
+    from handoffbench.config import resolve
+    from handoffbench.rl.eval_single_turn import evaluate, render_markdown
+    from handoffbench.rl.grpo_train import load_config
+
+    _setup_logging()
+    name = "grpo" if adapter else "base"
+    target = resolve(out or f"runs/grpo/eval_{name}.json")
+    result = evaluate(model or load_config()["model"], adapter or None, resolve(data_file), target,
+                      limit=limit or None)
+    typer.echo(render_markdown({name: result}))
+
+
+@grpo_app.command("report")
+def grpo_report_cmd(
+    result: list[str] = typer.Option([], "--result", help="name=path to an eval JSON, repeatable."),
+    out: str = typer.Option("runs/grpo/report.md", "--out"),
+) -> None:
+    """Put two eval JSONs side by side: base against the trained adapter."""
+    from pathlib import Path as _Path
+
+    from handoffbench.config import resolve
+    from handoffbench.rl.eval_single_turn import render_markdown
+
+    _setup_logging()
+    results: dict[str, dict] = {}
+    for item in result:
+        if "=" not in item:
+            typer.echo(f"--result expects name=path, got {item!r}", err=True)
+            raise typer.Exit(1)
+        name, path = item.split("=", 1)
+        if not _Path(path).exists():
+            typer.echo(f"{name}: {path} does not exist", err=True)
+            raise typer.Exit(1)
+        results[name] = json.loads(_Path(path).read_text(encoding="utf-8"))
+    if not results:
+        typer.echo("give at least one --result name=path", err=True)
+        raise typer.Exit(1)
+    markdown = render_markdown(results)
+    target = resolve(out)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(markdown, encoding="utf-8")
+    typer.echo(markdown)
+    typer.echo(f"\nwritten to {target}")
 
 
 @chart_app.command("tools")

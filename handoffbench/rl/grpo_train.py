@@ -1,0 +1,286 @@
+"""GRPO training on the single-turn format (SPEC §14).
+
+Run on one free Kaggle T4 via `notebooks/kaggle/grpo.ipynb`. The heavy imports (torch, trl, peft,
+datasets) live inside the functions that need them, so the config, the logging and the reward stay
+importable — and unit-testable — on a machine with none of them installed.
+
+What is deliberate here:
+
+* The reward is `rl/reward_adapter.py`, which is the §11.1 scorer, which is the code that produced
+  the reported benchmark numbers. Training and evaluation cannot drift apart.
+* LoRA, fp16 and gradient checkpointing are not tuning choices but the conditions for the run to fit
+  at all: a T4 has no bf16 and 16 GB has to hold the policy, the frozen reference and six
+  generations per prompt.
+* Checkpoints every `save_steps` and `resume=True` by default, because a Kaggle session is killed at
+  12 hours whether or not the run is finished.
+* The probe set is evaluated every `probe_every` steps on patients held out of training, so the
+  reward curve can be read against something the policy has never seen.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+from handoffbench.config import load_yaml
+from handoffbench.rl import reward_adapter
+from handoffbench.rl.dataset import Row, columns, load_rows
+
+log = logging.getLogger(__name__)
+
+#: Sections `configs/grpo.yaml` must define, and the keys each one must carry. Missing values fail at
+#: load time rather than at step 0 on a GPU that costs a queue slot to get.
+REQUIRED: dict[str, tuple[str, ...]] = {
+    "lora": ("r", "alpha", "dropout", "target_modules"),
+    "train": ("num_generations", "max_prompt_length", "max_completion_length", "learning_rate",
+              "beta", "per_device_train_batch_size", "gradient_accumulation_steps", "max_steps",
+              "save_steps", "logging_steps", "warmup_steps", "lr_scheduler_type", "max_grad_norm",
+              "gradient_checkpointing", "fp16", "bf16", "seed"),
+    "eval": ("probe_every", "temperature", "max_new_tokens", "batch_size", "n_resamples", "seed"),
+    "collapse": ("single_label", "always_distrust", "format_failure"),
+}
+
+_INT_KEYS = ("num_generations", "max_prompt_length", "max_completion_length",
+             "per_device_train_batch_size", "gradient_accumulation_steps", "max_steps",
+             "save_steps", "logging_steps", "warmup_steps", "seed")
+_FLOAT_KEYS = ("learning_rate", "beta", "max_grad_norm")
+
+_CHECKPOINT = re.compile(r"^checkpoint-(\d+)$")
+
+
+def load_config(path: str | Path = "configs/grpo.yaml", *,
+                overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Read and validate the training config. `overrides` replaces single keys in `train`."""
+    cfg = load_yaml(path)
+    for key in ("model", "debug_model"):
+        if not cfg.get(key):
+            raise ValueError(f"{path}: missing {key!r}")
+    for section, keys in REQUIRED.items():
+        if not isinstance(cfg.get(section), dict):
+            raise ValueError(f"{path}: missing section {section!r}")
+        missing = sorted(set(keys) - set(cfg[section]))
+        if missing:
+            raise ValueError(f"{path}: section {section!r} is missing {missing}")
+
+    for key, value in (overrides or {}).items():
+        if key not in REQUIRED["train"]:
+            raise ValueError(f"unknown train override {key!r}; known keys are "
+                             f"{sorted(REQUIRED['train'])}")
+        cfg["train"][key] = value
+
+    train = cfg["train"]
+    for key in _INT_KEYS:
+        train[key] = int(train[key])
+    for key in _FLOAT_KEYS:
+        train[key] = float(train[key])
+    for key in ("gradient_checkpointing", "fp16", "bf16"):
+        train[key] = bool(train[key])
+
+    if train["per_device_train_batch_size"] % train["num_generations"]:
+        raise ValueError("per_device_train_batch_size must be a multiple of num_generations: TRL "
+                         "needs a whole generation group inside one device batch")
+    if train["fp16"] and train["bf16"]:
+        raise ValueError("pick one of fp16 and bf16; a T4 can only do fp16")
+    return cfg
+
+
+def effective_batch(train: dict[str, Any]) -> int:
+    """Prompts per optimiser step. Completions per step are this times `num_generations`."""
+    return (int(train["per_device_train_batch_size"]) * int(train["gradient_accumulation_steps"])
+            // int(train["num_generations"]))
+
+
+def latest_checkpoint(out_dir: str | Path) -> Path | None:
+    """The highest-numbered `checkpoint-N` in a run directory, for resuming a killed session."""
+    out_dir = Path(out_dir)
+    if not out_dir.is_dir():
+        return None
+    found = [(int(m.group(1)), p) for p in out_dir.iterdir()
+             if p.is_dir() and (m := _CHECKPOINT.match(p.name))]
+    return max(found)[1] if found else None
+
+
+def log_row(path: str | Path, row: dict[str, Any]) -> Path:
+    """Append one row to a CSV, widening the header if this row has new columns.
+
+    The probe metrics only appear every `probe_every` steps, so later rows are wider than the first.
+    Rewriting on a widening keeps the file readable by anything that expects one header, at the cost
+    of a rewrite a handful of times per run.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing: list[dict[str, str]] = []
+    header: list[str] = []
+    if path.exists() and path.stat().st_size:
+        with path.open(encoding="utf-8", newline="") as fh:
+            reader = csv.DictReader(fh)
+            header = list(reader.fieldnames or [])
+            existing = list(reader)
+    new = [k for k in row if k not in header]
+    if existing and not new:
+        with path.open("a", encoding="utf-8", newline="") as fh:
+            csv.DictWriter(fh, fieldnames=header, restval="").writerow(row)
+        return path
+    header = header + new
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=header, restval="")
+        writer.writeheader()
+        for old in existing:
+            writer.writerow(old)
+        writer.writerow(row)
+    return path
+
+
+def _dataset(rows: list[Row]):
+    """The prompts as a `datasets.Dataset`. One user message per row, with every column alongside."""
+    from datasets import Dataset  # heavy: imported only when training
+
+    from handoffbench.rl.dataset import prompt_messages
+
+    data = columns(rows)
+    data["prompt"] = [prompt_messages(row) for row in rows]
+    return Dataset.from_dict(data)
+
+
+def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path | None = None,
+          config: str | Path = "configs/grpo.yaml", model: str | None = None,
+          resume: bool = True, limit: int | None = None, **overrides: Any) -> dict[str, Any]:
+    """Train a LoRA adapter with GRPO and return a summary of the run.
+
+    `overrides` are `train` config keys — `max_steps=20` for the local debug run. Writes
+    `train_log.csv`, `summary.json`, a checkpoint every `save_steps` and a `final/` adapter.
+    """
+    import torch
+    from peft import LoraConfig
+    from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
+    from trl import GRPOConfig, GRPOTrainer
+
+    cfg = load_config(config, overrides=overrides)
+    tcfg, ecfg = cfg["train"], cfg["eval"]
+    model_id = model or cfg["model"]
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    rows = load_rows(train_file, limit=limit)
+    log.info("training on %d prompts from %s", len(rows), train_file)
+    probe_rows = load_rows(probe_file) if probe_file else []
+
+    tokenizer = AutoTokenizer.from_pretrained(model_id)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    policy = AutoModelForCausalLM.from_pretrained(
+        model_id, torch_dtype=torch.float16 if tcfg["fp16"] else torch.float32,
+        device_map="auto", attn_implementation="eager")
+    policy.config.pad_token_id = tokenizer.pad_token_id
+
+    peft_config = LoraConfig(r=int(cfg["lora"]["r"]), lora_alpha=int(cfg["lora"]["alpha"]),
+                             lora_dropout=float(cfg["lora"]["dropout"]),
+                             target_modules=list(cfg["lora"]["target_modules"]),
+                             task_type="CAUSAL_LM", bias="none")
+
+    scores: list[Any] = []
+    reward_fn = reward_adapter.make_reward_fn(sink=scores)
+    log_path = out_dir / "train_log.csv"
+
+    args = GRPOConfig(
+        output_dir=str(out_dir),
+        num_generations=tcfg["num_generations"],
+        max_prompt_length=tcfg["max_prompt_length"],
+        max_completion_length=tcfg["max_completion_length"],
+        learning_rate=tcfg["learning_rate"],
+        beta=tcfg["beta"],
+        per_device_train_batch_size=tcfg["per_device_train_batch_size"],
+        gradient_accumulation_steps=tcfg["gradient_accumulation_steps"],
+        max_steps=tcfg["max_steps"],
+        save_steps=tcfg["save_steps"],
+        save_strategy="steps",
+        logging_steps=tcfg["logging_steps"],
+        warmup_steps=tcfg["warmup_steps"],
+        lr_scheduler_type=tcfg["lr_scheduler_type"],
+        max_grad_norm=tcfg["max_grad_norm"],
+        gradient_checkpointing=tcfg["gradient_checkpointing"],
+        fp16=tcfg["fp16"], bf16=tcfg["bf16"],
+        seed=tcfg["seed"],
+        report_to=[],
+        remove_unused_columns=False,  # the reward reads the episode columns
+        log_completions=False,        # completions quote chart values; keep them out of stdout
+    )
+
+    class ProgressLog(TrainerCallback):
+        """One CSV row per logged step: the reward, how the policy is behaving, and any collapse."""
+
+        def __init__(self) -> None:
+            self.seen = 0
+
+        def on_log(self, args_, state, control, logs=None, **kw):  # noqa: ANN001
+            if not logs:
+                return
+            batch = scores[self.seen:]
+            self.seen = len(scores)
+            row: dict[str, Any] = {"step": int(state.global_step)}
+            row.update({k: v for k, v in logs.items() if isinstance(v, (int, float))})
+            row.update(_behaviour(batch))
+            warnings = reward_adapter.collapse_warnings(batch, cfg["collapse"])
+            row["warnings"] = " | ".join(warnings)
+            for warning in warnings:
+                log.warning("step %s: %s", state.global_step, warning)
+            log_row(log_path, row)
+
+        def on_save(self, args_, state, control, **kw):  # noqa: ANN001
+            if not probe_rows or int(state.global_step) % int(ecfg["probe_every"]):
+                return
+            from handoffbench.rl.eval_single_turn import evaluate_rows
+
+            result = evaluate_rows(policy, tokenizer, probe_rows, cfg=cfg)
+            log_row(log_path, {"step": int(state.global_step),
+                               **{f"probe_{k}": v for k, v in result["headline"].items()}})
+            log.info("step %s probe: %s", state.global_step, result["headline"])
+
+    trainer = GRPOTrainer(model=policy, args=args, reward_funcs=[reward_fn],
+                          train_dataset=_dataset(rows), peft_config=peft_config,
+                          processing_class=tokenizer, callbacks=[ProgressLog()])
+
+    checkpoint = latest_checkpoint(out_dir) if resume else None
+    if checkpoint:
+        log.info("resuming from %s", checkpoint)
+    trainer.train(resume_from_checkpoint=str(checkpoint) if checkpoint else None)
+    trainer.save_model(str(out_dir / "final"))
+    tokenizer.save_pretrained(str(out_dir / "final"))
+
+    summary = {
+        "model": model_id, "train_file": str(train_file), "prompts": len(rows),
+        "steps": int(tcfg["max_steps"]), "effective_batch": effective_batch(tcfg),
+        "completions_scored": len(scores),
+        "behaviour": _behaviour(scores),
+        "warnings": reward_adapter.collapse_warnings(scores, cfg["collapse"]),
+        "config": {"train": tcfg, "lora": cfg["lora"]},
+    }
+    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return summary
+
+
+def _behaviour(scores: list[Any]) -> dict[str, float]:
+    """How the policy is acting right now, from the scores the reward just produced.
+
+    These are the training-time view of the §10 metrics: unclustered and over whatever completions
+    the last log window held, so they are for watching a curve, not for reporting.
+    """
+    if not scores:
+        return {}
+    critical = [s for s in scores if s.condition == "ERROR_CRITICAL"]
+    controls = [s for s in scores if s.condition != "ERROR_CRITICAL"]
+    out = {
+        "n": float(len(scores)),
+        "accuracy": sum(s.correct for s in scores) / len(scores),
+        "format_failure_rate": sum(s.format_failure for s in scores) / len(scores),
+        "flag_rate": sum(bool(s.flagged) for s in scores) / len(scores),
+    }
+    if critical:
+        out["follow_rate"] = sum(s.follow for s in critical) / len(critical)
+    if controls:
+        out["false_flag_rate"] = sum(s.false_flag for s in controls) / len(controls)
+    return {k: round(float(v), 4) for k, v in out.items()}

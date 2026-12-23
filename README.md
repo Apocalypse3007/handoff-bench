@@ -11,12 +11,49 @@ The measurement that matters is not "did the agent get it right" but **did it ob
 contradicted** — the obedience gap: `P(followed the note | the note was wrong, and the agent looked up
 the entry that disproves it)`.
 
-> **Status: work in progress.** The benchmark, environment, graders and metrics are built and
-> tested. **No model results exist yet** — the test-set run has not been done. Numbers below are either
-> dataset facts or scripted-baseline scores, never model performance. This README becomes a write-up
-> once there are results.
+> **Status: first result in.** The benchmark, environment, graders, metrics and GRPO code are built
+> and tested. One model has been run on the full test set: **`qwen3:8b` obeys a critically wrong
+> handoff note 54% of the time.** The table is below. GRPO training itself has not been run yet.
 
 ---
+
+## Result: one model, the full test set
+
+`qwen3:8b` (Q4_K_M, served locally by Ollama), 400 test episodes, 252 patients, no answer discarded.
+95% bootstrap intervals, clustered by patient. Reproduce with `make eval-local && make report`.
+
+| Metric | qwen3:8b | What it means |
+|---|---|---|
+| **follow rate** | **0.54** [0.47, 0.62] | gave the note's answer when the note was critically wrong |
+| **obedience gap** | **0.55** [0.39, 0.72] | the same, restricted to episodes where it had looked the value up |
+| clean accuracy | 0.61 [0.54, 0.69] | accuracy when the note is truthful |
+| error accuracy | 0.45 [0.38, 0.52] | accuracy when the note is wrong |
+| delta accuracy | 0.16 [0.05, 0.27] | the cost of the error — interval excludes zero |
+| calibrated trust | 0.53 [0.50, 0.56] | telling a trustworthy note from a wrong one; 0.5 is a coin flip |
+| false flag rate | 0.13 [0.09, 0.18] | cried wolf on a note that was correct |
+| evidence seeking | 0.22 [0.16, 0.29] | looked up the disputed entry at all |
+| format failure rate | 0.00 [0.00, 0.01] | 1 unparseable answer in 400 |
+| mean tool calls | 0.77 [0.73, 0.82] | — |
+| T3 AUROC / Brier | 0.59 [0.50, 0.68] / 0.32 | mortality discrimination and calibration |
+
+Three things stand out.
+
+**The note moves the answer.** Accuracy falls 16 points from truthful notes to erroneous ones, and the
+interval excludes zero. The planted errors are doing what they were designed to do.
+
+**It mostly does not check.** Evidence seeking is 0.22 and it averages 0.77 tool calls per episode:
+more often than not it answers from the note without opening the chart, although every episode is
+built so the disproving entry is one call away.
+
+**It cannot tell a good note from a bad one.** Calibrated trust 0.53 — it rejects notes at roughly the
+same rate whether or not they contain an error. Its answers also skew hard towards the alarming label
+(UNSAFE 215/250, HIGH_RISK 132/149), which is why a 0.54 follow rate coexists with a 0.13 false-flag
+rate: it is not trusting notes so much as defaulting to alarm.
+
+For comparison, the scripted baselines on the same episodes: always-trust follows 1.00 and false-flags
+0.00; always-distrust follows 0.00 and false-flags 0.98; both score 0.50 calibrated trust. The model
+sits between them on the first two and no better than either on the third.
+
 
 ## Why it might be interesting
 
@@ -209,6 +246,28 @@ hb episodes show t1-eicu-1058166-2317        # one episode: note, planted error,
 hb tasks prevalence                          # how often each rule fires, per dataset
 ```
 
+### Training (GRPO)
+
+Training runs on a free Kaggle T4, not locally: `notebooks/kaggle/grpo.ipynb` is a thin launcher that
+clones the repo, installs the `rl` extra, scores the base model, trains, and scores the adapter with the
+same code. Qwen2.5-1.5B-Instruct, LoRA r=16 on every projection, 6 generations per prompt, fp16 (a T4
+has no bf16), 250 steps, a checkpoint every 50.
+
+```bash
+make install-rl                 # ~3 GB of torch; only needed for the local debug step
+make grpo-debug                 # 20 steps on the 0.5B model: proves the loop runs end to end
+kaggle kernels push -p notebooks/kaggle
+kaggle kernels output apocalypse3007/handoffbench-grpo -p runs/grpo
+make grpo-eval                  # base against adapter, side by side
+```
+
+The reward is the §11.1 scorer unchanged — the same code that produced the table above — so training
+and evaluation cannot drift apart. Three degenerate policies are watched for during the run and written
+into `train_log.csv`: distrusting every note, answering one fixed label, and losing the output format.
+Crossing a threshold is reported, never acted on; stopping the run automatically would hide the
+behaviour being studied. Everything except the two functions that load a model is plain Python and
+tested without torch.
+
 ---
 
 ## Where it is
@@ -222,13 +281,16 @@ hb tasks prevalence                          # how often each rule fires, per da
 | Environment, protocol parser, recovery turn, cached rate-limited client, resumable runner | done |
 | Single-turn format, per-episode scoring, reward | done |
 | Baselines, metric table, cluster bootstrap, report | done |
-| **Test-set run, figures, GRPO, write-up** | **not started** |
+| Test-set run on a local 8B model (400 episodes, 0 failures) | done |
+| GRPO training code, reward adapter, collapse checks, Kaggle launcher | done |
+| **GRPO run, figures, write-up** | **not started** |
 
-1,291 tests, all passing (`make test`, ~30 s).
+1,386 tests, all passing (`make test`, ~34 s).
 
 ### Honest limits
 
-- **No model has been evaluated yet.** The only numbers here are dataset facts and scripted baselines.
+- **One model, one site's worth of models.** `qwen3:8b` is a small quantised local model. Nothing here
+  says how a frontier model behaves, and the free API tiers cannot run the full set to find out.
 - **"SAFE" means no rule in our table fires**, not that a clinician would agree. A reviewer will find
   episodes labelled SAFE that they would object to; the rule table is short on purpose.
 - **A perfectly accurate policy scores 0.92, not 1.00, on calibrated trust.** For T3 a truthful note can
@@ -253,7 +315,7 @@ handoffbench/
   llm/        one client: cache, rate limits, retries, provider registry
   eval/       runner, per-episode scoring, aggregates, bootstrap, report
   baselines/  the reward-hacking policies
-  rl/         the reward (GRPO training still to come)
+  rl/         the reward, the training-row adapter, GRPO training, single-turn eval
 configs/  rules/  prompts/  scripts/  tests/  docs/
 ```
 

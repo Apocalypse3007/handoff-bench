@@ -11,5 +11,8 @@ __pycache__/
 /runs/**
 !/runs/**/
 !/runs/**/summary*.json
+# the scored tables are aggregates only: no prompts, no chart values
+!/runs/**/report.json
+!/runs/**/report.md
 .env
 kaggle.json

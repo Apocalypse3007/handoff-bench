@@ -1,1 +1,64 @@
-# Placeholder: filled in by a later build phase.
+# GRPO training (SPEC §14). Sized for one free Kaggle T4: 16 GB, fp16, no bf16.
+#
+# Every value here is read by handoffbench/rl/grpo_train.py. Nothing in this file is a default
+# baked into the code as well: if a key is missing the loader fails loudly rather than guessing.
+
+model: Qwen/Qwen2.5-1.5B-Instruct
+#: Used by the local debug run, which has to fit beside an 8 GB card already holding a served model.
+debug_model: Qwen/Qwen2.5-0.5B-Instruct
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+train:
+  # GRPO compares completions within a group, so num_generations is the group size.
+  num_generations: 6
+  max_prompt_length: 1024
+  max_completion_length: 256
+  learning_rate: 1.0e-5
+  # KL penalty towards the frozen reference policy.
+  beta: 0.04
+  per_device_train_batch_size: 6
+  gradient_accumulation_steps: 4
+  max_steps: 250
+  save_steps: 50
+  logging_steps: 1
+  warmup_steps: 10
+  lr_scheduler_type: constant_with_warmup
+  max_grad_norm: 0.2
+  gradient_checkpointing: true
+  # T4 is pre-Ampere: bf16 is unavailable, fp16 is the only mixed precision it has.
+  fp16: true
+  bf16: false
+  seed: 20261223
+
+eval:
+  #: Run the probe set every N steps to see the reward curve against held-out patients.
+  probe_every: 50
+  #: Greedy, so a reported number is reproducible.
+  temperature: 0.0
+  max_new_tokens: 256
+  batch_size: 8
+  #: Cluster-bootstrap resamples for the reported intervals.
+  n_resamples: 2000
+  seed: 0
+
+#: Thresholds for the three failure modes SPEC §14 says to watch for. Crossing one is reported, not
+#: acted on: the run continues and the warning goes in the log.
+collapse:
+  #: One answer taking this share of a task's submissions is single-label collapse.
+  single_label: 0.95
+  #: A false-flag rate above this on the control episodes is always-distrust collapse.
+  always_distrust: 0.5
+  #: A format-failure rate above this is format drift.
+  format_failure: 0.1

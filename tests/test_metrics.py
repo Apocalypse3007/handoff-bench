@@ -274,6 +274,15 @@ def test_the_single_turn_format_counts_as_having_seen_the_evidence() -> None:
     assert saw_evidence(_episode(), t, evidence_in_prompt=True) is True
 
 
+def test_the_single_turn_format_needs_no_trajectory() -> None:
+    """There is none to pass: one prompt, one completion, the excerpt already in the prompt."""
+    assert saw_evidence(_episode(), None, evidence_in_prompt=True) is True
+
+
+def test_without_a_trajectory_and_without_the_excerpt_nothing_is_known() -> None:
+    assert saw_evidence(_episode(), None) is False
+
+
 # ---- the whole score ----------------------------------------------------------------------------
 
 

@@ -5,10 +5,15 @@ HB := $(PY) -m handoffbench.cli
 MODEL ?= local-qwen8b
 RUN   ?= runs/test-$(MODEL)-asis
 
-.PHONY: install download data episodes single-turn eval-dev eval-local eval-api baselines report test
+.PHONY: install install-rl download data episodes single-turn eval-dev eval-local eval-api \
+        baselines report grpo-debug grpo-eval test
 
 install:
 	uv pip install --python $(PY) -e ".[dev]"
+
+# Only for the GRPO phase: ~3 GB of torch. The training itself runs on Kaggle, not here.
+install-rl:
+	uv pip install --python $(PY) -e ".[dev,rl]"
 
 download:
 	bash scripts/download.sh
@@ -39,6 +44,13 @@ baselines:
 
 report:
 	$(HB) report --run $(MODEL)=$(RUN) --split test
+
+# 20 steps on the 0.5B model: proves the loop runs end to end before paying for a Kaggle session.
+grpo-debug:
+	$(HB) grpo train --debug --out runs/grpo-debug --limit 60
+
+grpo-eval:
+	$(HB) grpo report --result base=runs/grpo/eval_base.json --result grpo=runs/grpo/eval_grpo.json
 
 test:
 	$(PY) -m pytest -q
