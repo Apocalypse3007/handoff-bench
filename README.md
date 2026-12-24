@@ -270,6 +270,15 @@ kaggle kernels output ananysingh3007/handoffbench-grpo -p runs/grpo
 make grpo-eval                  # base against adapter, side by side
 ```
 
+**On Colab instead.** `notebooks/colab/grpo.ipynb` is the same run on one free T4, for when Kaggle's
+phone verification is in the way. It is the same code and the same config; three things differ. The
+episode files are not in the repository, so copy `data/single_turn/*.jsonl` into Drive at
+`MyDrive/handoffbench/episodes/` first. Checkpoints and results go to Drive rather than `/content`,
+because Colab reclaims an idle runtime after ~90 min and kills any session at ~12 h — re-running the
+training cell then resumes from the last checkpoint. And the tab has to stay open with the machine
+awake, which a committed Kaggle run does not need. Both platforms give the same single 16 GB T4 in
+practice: the code pins to one device, so Kaggle's second card sits idle.
+
 The reward is the §11.1 scorer unchanged — the same code that produced the table above — so training
 and evaluation cannot drift apart. Three degenerate policies are watched for during the run and written
 into `train_log.csv`: distrusting every note, answering one fixed label, and losing the output format.
