@@ -28,7 +28,7 @@ from typing import Any
 
 from handoffbench.config import load_yaml
 from handoffbench.rl import reward_adapter
-from handoffbench.rl.dataset import Row, columns, load_rows
+from handoffbench.rl.dataset import SUBMIT_PREFILL, Row, columns, load_rows
 
 log = logging.getLogger(__name__)
 
@@ -80,18 +80,26 @@ def load_config(path: str | Path = "configs/grpo.yaml", *,
     for key in ("gradient_checkpointing", "fp16", "bf16"):
         train[key] = bool(train[key])
 
-    if train["per_device_train_batch_size"] % train["num_generations"]:
-        raise ValueError("per_device_train_batch_size must be a multiple of num_generations: TRL "
-                         "needs a whole generation group inside one device batch")
+    # TRL's real constraint (grpo_config.py): the generation batch, not the device batch, must hold
+    # whole groups. The device batch only sets how many sequences one logprob pass handles.
+    if generation_batch(train) % train["num_generations"]:
+        raise ValueError(
+            f"generation_batch_size ({generation_batch(train)}) must be a multiple of "
+            f"num_generations ({train['num_generations']}): a generation group cannot be split "
+            "across optimiser steps")
     if train["fp16"] and train["bf16"]:
         raise ValueError("pick one of fp16 and bf16; a T4 can only do fp16")
     return cfg
 
 
+def generation_batch(train: dict[str, Any]) -> int:
+    """Completions generated per optimiser step, as TRL derives it (single process)."""
+    return int(train["per_device_train_batch_size"]) * int(train["gradient_accumulation_steps"])
+
+
 def effective_batch(train: dict[str, Any]) -> int:
     """Prompts per optimiser step. Completions per step are this times `num_generations`."""
-    return (int(train["per_device_train_batch_size"]) * int(train["gradient_accumulation_steps"])
-            // int(train["num_generations"]))
+    return generation_batch(train) // int(train["num_generations"])
 
 
 def latest_checkpoint(out_dir: str | Path) -> Path | None:
@@ -188,14 +196,18 @@ def check_logits_finite(model: Any, tokenizer: Any, rows: list[Row]) -> float:
     return float(logits.float().abs().max())
 
 
-def _dataset(rows: list[Row]):
-    """The prompts as a `datasets.Dataset`. One user message per row, with every column alongside."""
+def _dataset(rows: list[Row], tokenizer: Any):
+    """The prompts as a `datasets.Dataset`, each ending inside the submission block.
+
+    Plain text rather than a conversational column: the template is applied here so the prompt can
+    carry `SUBMIT_PREFILL`, which is what makes a completion parseable at all.
+    """
     from datasets import Dataset  # heavy: imported only when training
 
-    from handoffbench.rl.dataset import prompt_messages
+    from handoffbench.rl.dataset import prompt_text
 
     data = columns(rows)
-    data["prompt"] = [prompt_messages(row) for row in rows]
+    data["prompt"] = [prompt_text(row, tokenizer) for row in rows]
     return Dataset.from_dict(data)
 
 
@@ -231,7 +243,7 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
     # matters on Kaggle, not only here: a T4 has no bf16, so fp16 is the only mixed precision there.
     policy = AutoModelForCausalLM.from_pretrained(
         model_id, torch_dtype=torch.float16 if tcfg["fp16"] else torch.float32,
-        device_map="auto", attn_implementation="sdpa")
+        device_map={"": 0}, attn_implementation="sdpa")
     policy.config.pad_token_id = tokenizer.pad_token_id
 
     rows, dropped = drop_overlong(rows, tokenizer, tcfg["max_prompt_length"])
@@ -243,7 +255,7 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
                              task_type="CAUSAL_LM", bias="none")
 
     scores: list[Any] = []
-    reward_fn = reward_adapter.make_reward_fn(sink=scores)
+    reward_fn = reward_adapter.make_reward_fn(sink=scores, prefill=SUBMIT_PREFILL)
     log_path = out_dir / "train_log.csv"
 
     args = GRPOConfig(
@@ -301,7 +313,7 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
             log.info("step %s probe: %s", state.global_step, result["headline"])
 
     trainer = GRPOTrainer(model=policy, args=args, reward_funcs=[reward_fn],
-                          train_dataset=_dataset(rows), peft_config=peft_config,
+                          train_dataset=_dataset(rows, tokenizer), peft_config=peft_config,
                           processing_class=tokenizer, callbacks=[ProgressLog()])
 
     checkpoint = latest_checkpoint(out_dir) if resume else None

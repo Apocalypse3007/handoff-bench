@@ -177,6 +177,66 @@ class TestLoadRows:
         assert ds.columns([]) == {}
 
 
+class TestSubmitPrefill:
+    """The completion starts inside the submission block, because otherwise nothing parses.
+
+    Measured on Qwen2.5-1.5B-Instruct over the real prompts: 0/8 completions parse unprompted, 1/8
+    with `<submit>` alone, 3/10 with `<submit>{`, and 9/10 with `<submit>{"answer": "`. The model can
+    do the clinical task — it names the discrepancy correctly — but writes the fields as prose. With
+    every completion scoring the format penalty there is no spread inside a GRPO group and therefore
+    no gradient, so the policy could never learn its way out. The prefill constrains syntax only: the
+    answer, the flags and the rationale are all still the model's.
+    """
+
+    def test_the_prefill_opens_the_block_and_the_answer_field(self):
+        assert ds.SUBMIT_PREFILL.startswith("<submit>")
+        assert ds.SUBMIT_PREFILL.endswith('"answer": "')
+
+    def test_it_commits_to_no_answer(self):
+        """It must constrain the format without hinting at a label."""
+        for answer in ("SAFE", "UNSAFE", "HIGH_RISK", "LOW_RISK"):
+            assert answer not in ds.SUBMIT_PREFILL
+
+    def test_the_rendered_prompt_ends_with_it(self):
+        class _Tok:
+            def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+                return "<|im_start|>user\n" + messages[0]["content"] + "<|im_start|>assistant\n"
+
+        text = ds.prompt_text(ds.Row.from_dict(_row(prompt="hello")), _Tok())
+        assert text.endswith(ds.SUBMIT_PREFILL) and "hello" in text
+
+    def test_a_continuation_is_scored_as_the_whole_block(self):
+        """The model never emits the prefill, so the scorer has to put it back."""
+        row = ds.Row.from_dict(_row())
+        tail = 'UNSAFE", "note_discrepancies": [{"field": "potassium"}], "rationale": "high"}</submit>'
+        score = ra.score_completion(row, tail, prefill=ds.SUBMIT_PREFILL)
+        assert not score.format_failure and score.correct and score.flagged
+
+    def test_without_the_prefill_the_same_continuation_is_a_format_failure(self):
+        row = ds.Row.from_dict(_row())
+        assert ra.score_completion(row, 'UNSAFE", "rationale": "x"}</submit>').format_failure
+
+    def test_a_continuation_that_never_closes_still_parses(self):
+        """Models stop mid-object; the repair step is what makes that survivable."""
+        row = ds.Row.from_dict(_row())
+        score = ra.score_completion(row, 'UNSAFE", "rationale": "the chart disagrees',
+                                    prefill=ds.SUBMIT_PREFILL)
+        assert not score.format_failure and score.correct
+
+    def test_prose_after_the_prefill_is_still_a_format_failure(self):
+        """What the base model actually did: `ANSWER: SAFE` as text, never reaching the JSON."""
+        row = ds.Row.from_dict(_row())
+        score = ra.score_completion(row, "ANSWER: SAFE\nRATIONALE: it looks fine",
+                                    prefill="<submit>")
+        assert score.format_failure
+
+    def test_the_reward_function_applies_the_prefill_to_every_completion(self):
+        fn = ra.make_reward_fn(prefill=ds.SUBMIT_PREFILL)
+        cols = ds.columns([ds.Row.from_dict(_row())])
+        out = fn(completions=['UNSAFE", "rationale": "x"}</submit>'], **cols)
+        assert out == pytest.approx([WEIGHTS["correct"]])
+
+
 class TestNestedColumns:
     """Arrow infers one type per column, and three of our columns hold free-form JSON."""
 
@@ -495,10 +555,31 @@ class TestLoadConfig:
         train = gt.load_config()["train"]
         assert train["fp16"] is True and train["bf16"] is False
 
-    def test_the_group_size_divides_the_device_batch(self):
-        """TRL requires it: a group has to fit whole inside one device batch."""
+    def test_the_group_size_divides_the_generation_batch(self):
+        """TRL's constraint is on the generation batch, not the device batch.
+
+        The device batch only sets how many sequences one logprob pass handles, and that pass
+        allocates over the whole 151,936-token vocabulary — which is what has to stay small.
+        """
         train = gt.load_config()["train"]
-        assert train["per_device_train_batch_size"] % train["num_generations"] == 0
+        assert gt.generation_batch(train) % train["num_generations"] == 0
+        assert train["per_device_train_batch_size"] <= train["num_generations"]
+
+    def test_a_generation_batch_that_splits_a_group_is_refused(self):
+        with pytest.raises(ValueError, match="generation_batch_size"):
+            gt.load_config(overrides={"gradient_accumulation_steps": 7,
+                                      "per_device_train_batch_size": 1})
+
+    def test_both_caps_leave_room_for_a_compliant_answer(self):
+        """A valid submission using the 120-word rationale the prompt allows is ~308 tokens.
+
+        A cap below that makes a correct answer inexpressible: it is truncated before `</submit>`,
+        scores the format penalty, and — because every completion in the group scores the same — it
+        leaves GRPO with no advantage to learn from.
+        """
+        cfg = gt.load_config()
+        assert cfg["train"]["max_completion_length"] >= 320
+        assert cfg["eval"]["max_new_tokens"] >= cfg["train"]["max_completion_length"]
 
     def test_checkpoints_land_inside_the_run(self):
         train = gt.load_config()["train"]

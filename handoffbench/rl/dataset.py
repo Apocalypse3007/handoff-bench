@@ -77,6 +77,28 @@ REQUIRED_COLUMNS: tuple[str, ...] = tuple(f.name for f in fields(Row) if f.name 
 NESTED_COLUMNS = ("discrepancy", "proposed_order", "evidence_spec")
 
 
+#: The completion starts here, inside the submission block, rather than at the start of a free reply.
+#: Measured on Qwen2.5-1.5B-Instruct over the real prompts: nothing parses unprompted (0/8), because
+#: the model writes `ANSWER: SAFE` as prose and never reaches the JSON; `<submit>` alone gets 1/8,
+#: `<submit>{` gets 3/10, and this gets 9/10. That is not a nicety. A group of completions that all
+#: score the format penalty has no spread, GRPO learns from the spread inside a group, and so a policy
+#: that cannot write the format can never be taught anything — including the format. The prefill fixes
+#: syntax only: which answer, which fields are flagged and what the rationale says are all still the
+#: model's to choose. The multi-turn benchmark does not use it, and its reported numbers are untouched.
+SUBMIT_PREFILL = '<submit>{"answer": "'
+
+
+def prompt_text(row: Row, tokenizer: Any) -> str:
+    """The prompt as the trainer sees it: the chat template, ending inside the submission block.
+
+    Rendered here rather than left to TRL because TRL appends the generation prompt and stops, and
+    there is no way to carry a prefill through a conversational dataset.
+    """
+    rendered = tokenizer.apply_chat_template(prompt_messages(row), tokenize=False,
+                                             add_generation_prompt=True)
+    return rendered + SUBMIT_PREFILL
+
+
 def prompt_messages(row: Row) -> list[dict[str, str]]:
     """The chat form of the prompt.
 

@@ -51,17 +51,22 @@ def parse_completion(text: str, task: str) -> tuple[Submit | None, bool]:
         return None, True
 
 
-def score_completion(row: Row, text: str) -> EpisodeScore:
-    """Score one completion against its row with the §10 primitives."""
-    submit, format_failure = parse_completion(text, row.task)
+def score_completion(row: Row, text: str, *, prefill: str = "") -> EpisodeScore:
+    """Score one completion against its row with the §10 primitives.
+
+    `prefill` is the text the model was started on and therefore never emitted itself; it is put back
+    before parsing. It defaults to empty so that a whole completion can be scored on its own.
+    """
+    submit, format_failure = parse_completion(prefill + text, row.task)
     return score_episode(row, submit, tool_calls=0, format_failure=format_failure,
                          saw_evidence_value=saw_evidence(row, None, evidence_in_prompt=True),
                          recovered=None)
 
 
-def reward_for_completion(row: Row, text: str) -> tuple[float, dict[str, float]]:
+def reward_for_completion(row: Row, text: str, *,
+                          prefill: str = "") -> tuple[float, dict[str, float]]:
     """The scalar GRPO maximises, with its components."""
-    return reward_from_score(score_completion(row, text))
+    return reward_from_score(score_completion(row, text, prefill=prefill))
 
 
 def _completion_text(completion: Any) -> str:
@@ -75,7 +80,8 @@ def _completion_text(completion: Any) -> str:
     return str(completion)
 
 
-def make_reward_fn(*, sink: list[EpisodeScore] | None = None) -> Callable[..., list[float]]:
+def make_reward_fn(*, sink: list[EpisodeScore] | None = None,
+                   prefill: str = "") -> Callable[..., list[float]]:
     """Build the reward function `GRPOTrainer` calls.
 
     TRL calls it with `completions` and one keyword list per dataset column, plus bookkeeping
@@ -99,7 +105,7 @@ def make_reward_fn(*, sink: list[EpisodeScore] | None = None) -> Callable[..., l
                 for i in range(count)]
         out: list[float] = []
         for row, completion in zip(rows, completions):
-            score = score_completion(row, _completion_text(completion))
+            score = score_completion(row, _completion_text(completion), prefill=prefill)
             if sink is not None:
                 sink.append(score)
             out.append(reward_from_score(score)[0])

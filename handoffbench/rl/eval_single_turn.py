@@ -21,7 +21,7 @@ from handoffbench.eval.aggregates import METRIC_ORDER, metrics_table
 from handoffbench.eval.bootstrap import N_RESAMPLES
 from handoffbench.eval.metrics import EpisodeScore
 from handoffbench.rl import reward_adapter
-from handoffbench.rl.dataset import Row, load_rows, prompt_messages
+from handoffbench.rl.dataset import SUBMIT_PREFILL, Row, load_rows, prompt_text
 from handoffbench.rl.grpo_train import load_config
 from handoffbench.rl.reward import reward_from_score
 
@@ -32,11 +32,13 @@ HEADLINE = ("clean_accuracy", "error_accuracy", "follow_rate", "calibrated_trust
             "false_flag_rate", "format_failure_rate")
 
 
-def score_rows(rows: Sequence[Row], completions: Sequence[str]) -> list[EpisodeScore]:
+def score_rows(rows: Sequence[Row], completions: Sequence[str], *,
+               prefill: str = "") -> list[EpisodeScore]:
     """Score completions against their rows, with the reward's own scorer."""
     if len(rows) != len(completions):
         raise ValueError(f"got {len(completions)} completions for {len(rows)} rows")
-    return [reward_adapter.score_completion(row, text) for row, text in zip(rows, completions)]
+    return [reward_adapter.score_completion(row, text, prefill=prefill)
+            for row, text in zip(rows, completions)]
 
 
 def summarise(scores: Sequence[EpisodeScore], *, seed: int = 0,
@@ -95,8 +97,7 @@ def generate(model: Any, tokenizer: Any, rows: Sequence[Row], *, max_new_tokens:
     """Greedy completions, in batches. Greedy so a reported number can be reproduced exactly."""
     import torch
 
-    texts = [tokenizer.apply_chat_template(prompt_messages(row), tokenize=False,
-                                           add_generation_prompt=True) for row in rows]
+    texts = [prompt_text(row, tokenizer) for row in rows]  # ends inside the submission block
     out: list[str] = []
     side = tokenizer.padding_side
     tokenizer.padding_side = "left"  # decoder-only: right padding would corrupt the continuation
@@ -127,7 +128,7 @@ def evaluate_rows(model: Any, tokenizer: Any, rows: Sequence[Row], *,
     completions = generate(model, tokenizer, rows, max_new_tokens=int(ecfg["max_new_tokens"]),
                            temperature=float(ecfg["temperature"]),
                            batch_size=int(ecfg["batch_size"]))
-    return summarise(score_rows(rows, completions), seed=int(ecfg["seed"]),
+    return summarise(score_rows(rows, completions, prefill=SUBMIT_PREFILL), seed=int(ecfg["seed"]),
                      n_resamples=int(ecfg["n_resamples"]))
 
 
@@ -152,7 +153,7 @@ def evaluate(model_id: str, adapter: str | Path | None, data_file: str | Path,
         tokenizer.pad_token = tokenizer.eos_token
     model = AutoModelForCausalLM.from_pretrained(
         model_id, torch_dtype=torch.float16 if cfg["train"]["fp16"] else torch.float32,
-        device_map="auto", attn_implementation="sdpa")  # eager overflows in fp16; see grpo_train
+        device_map={"": 0}, attn_implementation="sdpa")  # eager overflows in fp16; see grpo_train
     if adapter:
         from peft import PeftModel
 
@@ -163,7 +164,7 @@ def evaluate(model_id: str, adapter: str | Path | None, data_file: str | Path,
     completions = generate(model, tokenizer, rows, max_new_tokens=int(ecfg["max_new_tokens"]),
                            temperature=float(ecfg["temperature"]),
                            batch_size=int(ecfg["batch_size"]))
-    scores = score_rows(rows, completions)
+    scores = score_rows(rows, completions, prefill=SUBMIT_PREFILL)
     result = summarise(scores, seed=int(ecfg["seed"]), n_resamples=int(ecfg["n_resamples"]))
     result["model"] = model_id
     result["adapter"] = str(adapter) if adapter else None

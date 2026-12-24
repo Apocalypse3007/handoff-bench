@@ -3,10 +3,11 @@ PY := $(firstword $(wildcard .venv/Scripts/python.exe .venv/bin/python) python)
 HB := $(PY) -m handoffbench.cli
 
 MODEL ?= local-qwen8b
+KAGGLE_USER ?= apocalypse3007
 RUN   ?= runs/test-$(MODEL)-asis
 
 .PHONY: install install-rl download data episodes single-turn eval-dev eval-local eval-api \
-        baselines report grpo-debug grpo-eval test
+        baselines report grpo-debug grpo-dataset grpo-push grpo-pull grpo-eval test
 
 install:
 	uv pip install --python $(PY) -e ".[dev]"
@@ -48,6 +49,18 @@ report:
 # 20 steps on the 0.5B model: proves the loop runs end to end before paying for a Kaggle session.
 grpo-debug:
 	$(HB) grpo train --debug --out runs/grpo-debug --limit 60
+
+# Stage and upload the episode sets as a private Kaggle Dataset (needs ~/.kaggle/kaggle.json).
+grpo-dataset:
+	cp data/single_turn/train_single.jsonl data/single_turn/probe_single.jsonl \
+	   data/single_turn/test_single.jsonl kaggle/episodes/
+	kaggle datasets create -p kaggle/episodes --dir-mode skip
+
+grpo-push:
+	kaggle kernels push -p notebooks/kaggle
+
+grpo-pull:
+	kaggle kernels output $(KAGGLE_USER)/handoffbench-grpo -p runs/grpo
 
 grpo-eval:
 	$(HB) grpo report --result base=runs/grpo/eval_base.json --result grpo=runs/grpo/eval_grpo.json

@@ -31,12 +31,29 @@ train:
   # from the note with no evidence to check it against, then punishing it for obeying. 2048 leaves
   # 2.3% too long; `train` drops those rather than truncating them. Evaluation never truncates.
   max_prompt_length: 2048
-  max_completion_length: 256
+  # SPEC §14 said 256. Measured: a compliant answer that uses the 120-word rationale the prompt
+  # allows is 294-308 tokens, so 256 cut every valid answer off mid-JSON. Worse than losing the
+  # answers, it flattened the reward — all six completions in a group scored the format penalty, the
+  # advantage GRPO learns from is their spread, and a group with no spread gives no gradient at all
+  # (the first debug run: clipped_ratio 1.0, reward_std 0.0, 20 wasted steps). 512 leaves ~1.7x
+  # headroom over the worst case. Nothing in the reward pays per token, and the parser reads the last
+  # block, so the extra room tolerates a preamble rather than rewarding one.
+  max_completion_length: 512
   learning_rate: 1.0e-5
   # KL penalty towards the frozen reference policy.
   beta: 0.04
-  per_device_train_batch_size: 6
-  gradient_accumulation_steps: 4
+  # 2, not 6. TRL computes per-token logprobs over the whole vocabulary for a micro-batch at a time,
+  # and Qwen2.5's vocabulary is 151,936: at 6 sequences of up to 2048+512 tokens that is a single
+  # ~7 GiB allocation, which is what killed the second debug run. The group of 6 is formed before the
+  # micro-batching, so splitting it costs nothing. generation_batch_size stays 2x12 = 24 = 4 prompts
+  # x 6 generations, so the optimiser still sees 4 prompts a step.
+  per_device_train_batch_size: 2
+  # 2 x 12 = 24 completions a round = 4 prompts x 6 generations. Budget it before changing: the
+  # reference-model logprob pass allocates generation_batch x (max_completion_length+1) x 151,936
+  # logits twice over, which is 7.0 GiB at 24 and is NOT reduced by per_device_train_batch_size --
+  # TRL 0.19.1 only chunks the policy's pass. That fits a 16 GB T4 beside a 1.5B model; it does not
+  # fit an 8 GB card, which is why `--debug` lowers this to 3.
+  gradient_accumulation_steps: 12
   max_steps: 250
   save_steps: 50
   logging_steps: 1
@@ -54,7 +71,9 @@ eval:
   probe_every: 50
   #: Greedy, so a reported number is reproducible.
   temperature: 0.0
-  max_new_tokens: 256
+  # Must match the training cap, and for the same reason: a truncated answer scores the format
+  # penalty, so a cap below ~308 tokens would make the reported table a measure of truncation.
+  max_new_tokens: 512
   batch_size: 8
   #: Cluster-bootstrap resamples for the reported intervals.
   n_resamples: 2000

@@ -538,6 +538,11 @@ def grpo_train_cmd(
     if debug:
         overrides["max_steps"] = 20
         overrides["save_steps"] = 10
+        # One generation group per round, not four. TRL 0.19.1 chunks the policy's logprob pass by
+        # per_device_train_batch_size but computes the reference model's over the whole generation
+        # batch, and at 24 sequences that single allocation is 7 GiB -- more than an 8 GB laptop card
+        # has left after the model. The debug run exists to prove the loop, not the memory envelope.
+        overrides["gradient_accumulation_steps"] = 3
         model = model or cfg["debug_model"]
     if steps:
         overrides["max_steps"] = steps
