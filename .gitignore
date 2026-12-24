@@ -17,8 +17,8 @@ __pycache__/
 # debug and probe runs are throwaway: their summaries describe a smoke test, not a result
 /runs/*debug*/
 /runs/*probe*/
-# the Kaggle upload staging area: the prompts themselves are patient-derived and stay out of git,
+# the Kaggle upload staging area (NOT named kaggle/: that shadows the kaggle library on sys.path): the prompts themselves are patient-derived and stay out of git,
 # the same as /data/. The dataset's metadata file is kept, since it is only a description.
-/kaggle/**/*.jsonl
+/kaggle_upload/**/*.jsonl
 .env
 kaggle.json

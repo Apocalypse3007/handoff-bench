@@ -266,7 +266,7 @@ it a different run.
 make install-rl                 # ~3 GB of torch; only needed for the local debug step
 make grpo-debug                 # 20 steps on the 0.5B model: proves the loop runs end to end
 kaggle kernels push -p notebooks/kaggle
-kaggle kernels output apocalypse3007/handoffbench-grpo -p runs/grpo
+kaggle kernels output ananysingh3007/handoffbench-grpo -p runs/grpo
 make grpo-eval                  # base against adapter, side by side
 ```
 

@@ -1,5 +1,5 @@
 {
-  "id": "apocalypse3007/handoffbench-grpo",
+  "id": "ananysingh3007/handoffbench-grpo",
   "title": "HandoffBench GRPO",
   "code_file": "grpo.ipynb",
   "language": "python",
@@ -9,7 +9,7 @@
   "enable_tpu": false,
   "enable_internet": true,
   "dataset_sources": [
-    "apocalypse3007/handoffbench-episodes"
+    "ananysingh3007/handoffbench-episodes"
   ],
   "competition_sources": [],
   "kernel_sources": [],
