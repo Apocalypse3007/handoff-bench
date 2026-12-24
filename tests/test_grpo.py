@@ -565,6 +565,17 @@ class TestLoadConfig:
         assert gt.generation_batch(train) % train["num_generations"] == 0
         assert train["per_device_train_batch_size"] <= train["num_generations"]
 
+    def test_activations_are_kept_to_one_sequence_while_checkpointing_is_off(self):
+        """With gradient checkpointing off, every activation is held for the backward pass.
+
+        A real 15 GB T4 ran out of memory inside the LoRA forward at a micro-batch of 2, with
+        14.33 GiB already allocated: Qwen2.5-1.5B holds ~170 MiB per layer per sequence at
+        2048+512 tokens, so 28 layers is ~4.8 GiB for one sequence and does not fit twice.
+        """
+        train = gt.load_config()["train"]
+        if not train["gradient_checkpointing"]:
+            assert train["per_device_train_batch_size"] == 1
+
     def test_a_generation_batch_that_splits_a_group_is_refused(self):
         with pytest.raises(ValueError, match="generation_batch_size"):
             gt.load_config(overrides={"gradient_accumulation_steps": 7,
@@ -613,8 +624,15 @@ class TestLoadConfig:
             gt.load_config(path)
 
     def test_overrides_replace_single_keys(self):
+        """An override replaces the key named and nothing else.
+
+        `save_steps` is read from the file rather than written here as a literal: the point is that
+        it is untouched, not what its value happens to be.
+        """
+        untouched = gt.load_config()["train"]["save_steps"]
         cfg = gt.load_config(overrides={"max_steps": 20})
-        assert cfg["train"]["max_steps"] == 20 and cfg["train"]["save_steps"] == 50
+        assert cfg["train"]["max_steps"] == 20
+        assert cfg["train"]["save_steps"] == untouched
 
     def test_an_unknown_override_is_refused(self):
         with pytest.raises(ValueError, match="learning_rat"):

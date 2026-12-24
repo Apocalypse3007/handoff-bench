@@ -132,6 +132,26 @@ class TestColabNotebook:
     def test_it_says_training_resumes_from_the_latest_checkpoint(self) -> None:
         assert "resume" in _text(COLAB).lower()
 
+    def test_it_refreshes_an_existing_clone(self) -> None:
+        """/content survives a kernel restart, so a stale clone would ignore a pushed fix."""
+        code = _code(COLAB)
+        assert '"fetch"' in code and '"reset"' in code
+        assert "origin/main" in code
+
+    def test_it_reuses_a_saved_baseline_instead_of_recomputing_it(self) -> None:
+        """The untrained model cannot change; re-measuring it costs 20 minutes of a ~4 h session."""
+        code = _code(COLAB)
+        assert "BASE_JSON" in code
+        assert "os.path.isfile(BASE_JSON)" in code
+
+    def test_it_sets_the_allocator_to_expandable_segments(self) -> None:
+        code = _code(COLAB)
+        assert "PYTORCH_CUDA_ALLOC_CONF" in code
+        assert "expandable_segments:True" in code
+        drive_cell = next(s for s in _cells(COLAB, "code") if "PYTORCH_CUDA_ALLOC_CONF" in s)
+        assert drive_cell.index("PYTORCH_CUDA_ALLOC_CONF") < drive_cell.index("google.colab"), \
+            "the allocator setting must precede any import that may initialise CUDA"
+
     def test_the_metadata_requests_a_gpu_runtime(self) -> None:
         meta = _load(COLAB)["metadata"]
         assert meta["accelerator"] == "GPU"

@@ -42,28 +42,34 @@ train:
   learning_rate: 1.0e-5
   # KL penalty towards the frozen reference policy.
   beta: 0.04
-  # 2, not 6. TRL computes per-token logprobs over the whole vocabulary for a micro-batch at a time,
-  # and Qwen2.5's vocabulary is 151,936: at 6 sequences of up to 2048+512 tokens that is a single
-  # ~7 GiB allocation, which is what killed the second debug run. The group of 6 is formed before the
-  # micro-batching, so splitting it costs nothing. generation_batch_size stays 2x12 = 24 = 4 prompts
-  # x 6 generations, so the optimiser still sees 4 prompts a step.
-  per_device_train_batch_size: 2
-  # 2 x 6 = 12 completions a round = 2 prompts x 6 generations. Budget it before changing: the
-  # reference-model logprob pass allocates generation_batch x (max_completion_length+1) x 151,936
-  # logits twice over -- 3.5 GiB at 12, 7.0 GiB at 24 -- and that is NOT reduced by
-  # per_device_train_batch_size, because TRL 0.19.1 only chunks the policy's pass. With gradient
-  # checkpointing off (see above) the activations have to fit too, so on a 16 GB T4 the budget is
-  # roughly: 3 GB model + 3.5 GB reference logits + ~4.5 GB activations. `--debug` lowers this to 3
-  # for an 8 GB laptop card.
-  gradient_accumulation_steps: 6
-  # 150, not the 250 of SPEC §14, which that section already sanctions as the short variant. At the
-  # measured rate (~54 s/step for a 0.5B with 6 completions a round, so ~2.5-3 min for a 1.5B with 12
-  # on a T4) 250 steps is 10-12 h, past the ~12 h session cap -- and that is before the two
-  # test-set evaluations (~40 min) and the probe evaluations (~15 min) have had their share. 150
-  # lands near 7-8 h. Checkpoints every 50 steps, so a second session extends it rather than redoing
-  # it: re-running the notebook resumes from the latest checkpoint.
+  # 1, not 2. This is the activation knob, and with gradient checkpointing off (see above) every
+  # activation of a 2048+512-token sequence is held for the backward pass. At 2 the real T4 ran out
+  # of memory inside the LoRA forward with 14.33 of 14.56 GiB already allocated. Qwen2.5-1.5B keeps
+  # roughly 170 MiB of activations per layer per sequence at this length (the two 8960-wide MLP
+  # tensors dominate), so 28 layers is ~4.8 GiB at 1 and ~9.6 GiB at 2 -- the second copy is what
+  # does not fit. Halving it changes no hyperparameter that matters: the group of 6 is formed before
+  # the micro-batching, and gradient_accumulation_steps below absorbs the difference exactly.
+  per_device_train_batch_size: 1
+  # 1 x 12 = 12 completions a round = 2 prompts x 6 generations, unchanged from the 2 x 6 it
+  # replaces. Budget the memory before changing it: the reference-model logprob pass allocates
+  # generation_batch x (max_completion_length+1) x 151,936 logits twice over -- 3.5 GiB at 12, 7.0
+  # GiB at 24 -- and that is NOT reduced by per_device_train_batch_size, because TRL 0.19.1 only
+  # chunks the policy's pass. On a 16 GB T4 the budget is roughly: 3 GB model + 3.5 GB reference
+  # logits + ~4.8 GB activations + ~0.9 GB generation KV cache. `--debug` lowers this to 3 for an
+  # 8 GB laptop card.
+  gradient_accumulation_steps: 12
+  # 150, not the 250 of SPEC §14, which that section already sanctions as the short variant. 250
+  # steps does not fit any free session: a free Colab runtime is advertised at ~4 h 10 min, not the
+  # ~12 h a paid one gets, and the two test-set evaluations (~40 min) and the probe evaluations
+  # (~15 min) come out of that too. So 150 is deliberately run ACROSS sessions, which costs nothing
+  # here because lr_scheduler_type is constant_with_warmup: the learning rate does not depend on
+  # max_steps, so stopping at whatever step the session dies on and resuming is exactly equivalent
+  # to one uninterrupted run. Re-running the training cell resumes from the latest checkpoint.
   max_steps: 150
-  save_steps: 50
+  # 25, not 50. A ~4 h session fits fewer steps than one checkpoint interval used to assume, and an
+  # interrupted session loses everything since the last save. 25 steps is ~10 min of work at risk
+  # and a LoRA checkpoint is only ~35 MB, so saving more often is nearly free.
+  save_steps: 25
   logging_steps: 1
   warmup_steps: 10
   lr_scheduler_type: constant_with_warmup
