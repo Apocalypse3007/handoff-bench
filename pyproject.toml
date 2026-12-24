@@ -29,7 +29,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "hypothesis>=6.100"]
-# Pinned for Kaggle reproducibility. Re-verify versions before the GRPO phase.
+# Pinned for reproducibility on the hosted GPU. Re-verify versions before the GRPO phase.
 rl = [
     "trl==0.19.1",
     "peft==0.16.0",

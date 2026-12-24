@@ -1,4 +1,4 @@
-# GRPO training (SPEC §14). Sized for one free Kaggle T4: 16 GB, fp16, no bf16.
+# GRPO training (SPEC §14). Sized for one free Colab T4: 16 GB, fp16, no bf16.
 #
 # Every value here is read by handoffbench/rl/grpo_train.py. Nothing in this file is a default
 # baked into the code as well: if a key is missing the loader fails loudly rather than guessing.
@@ -58,7 +58,7 @@ train:
   gradient_accumulation_steps: 6
   # 150, not the 250 of SPEC §14, which that section already sanctions as the short variant. At the
   # measured rate (~54 s/step for a 0.5B with 6 completions a round, so ~2.5-3 min for a 1.5B with 12
-  # on a T4) 250 steps is 10-12 h, and Kaggle kills a committed run at 12 h -- before the two
+  # on a T4) 250 steps is 10-12 h, past the ~12 h session cap -- and that is before the two
   # test-set evaluations (~40 min) and the probe evaluations (~15 min) have had their share. 150
   # lands near 7-8 h. Checkpoints every 50 steps, so a second session extends it rather than redoing
   # it: re-running the notebook resumes from the latest checkpoint.

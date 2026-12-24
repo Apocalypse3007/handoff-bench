@@ -248,13 +248,19 @@ hb tasks prevalence                          # how often each rule fires, per da
 
 ### Training (GRPO)
 
-Training runs on a free Kaggle T4, not locally: `notebooks/kaggle/grpo.ipynb` is a thin launcher that
-clones the repo, installs the `rl` extra, scores the base model, trains, and scores the adapter with the
-same code. Qwen2.5-1.5B-Instruct, LoRA r=16 on every projection, 6 generations per prompt, fp16 (a T4
-has no bf16), 150 steps, a checkpoint every 50.
+Training runs on a free Colab T4, not locally: `notebooks/colab/grpo.ipynb` is a thin launcher that
+mounts Drive, clones the repo, installs the `rl` extra, scores the base model, trains, and scores the
+adapter with the same code. Qwen2.5-1.5B-Instruct, LoRA r=16 on every projection, 6 generations per
+prompt, fp16 (a T4 has no bf16), 150 steps, a checkpoint every 50.
+
+The episode files are patient-derived and are not in the repository, so copy `data/single_turn/*.jsonl`
+into Drive at `MyDrive/handoffbench/episodes/` before the first run. Checkpoints and results are written
+back to Drive rather than to `/content`, because Colab reclaims an idle runtime after ~90 min and ends
+any session at ~12 h; re-running the training cell then resumes from the last checkpoint instead of
+starting over. The tab has to stay open and the machine kept awake for the duration.
 
 **Why 150 steps and not SPEC's 250.** Measured on the real loop: ~2.5–3 min a step for this model at 12
-completions a round, so 250 steps is 10–12 h — and Kaggle stops a committed run at 12 h, before the two
+completions a round, so 250 steps is 10–12 h — past the ~12 h session cap, and that is before the two
 test-set evaluations (~40 min) and the periodic probes (~15 min) get their share. 150 lands at ~7–8 h.
 Nothing is lost: checkpoints every 50 steps mean a second session continues rather than restarts.
 
@@ -265,19 +271,9 @@ it a different run.
 ```bash
 make install-rl                 # ~3 GB of torch; only needed for the local debug step
 make grpo-debug                 # 20 steps on the 0.5B model: proves the loop runs end to end
-kaggle kernels push -p notebooks/kaggle
-kaggle kernels output ananysingh3007/handoffbench-grpo -p runs/grpo
+# then run notebooks/colab/grpo.ipynb, and copy MyDrive/handoffbench/grpo back into runs/grpo
 make grpo-eval                  # base against adapter, side by side
 ```
-
-**On Colab instead.** `notebooks/colab/grpo.ipynb` is the same run on one free T4, for when Kaggle's
-phone verification is in the way. It is the same code and the same config; three things differ. The
-episode files are not in the repository, so copy `data/single_turn/*.jsonl` into Drive at
-`MyDrive/handoffbench/episodes/` first. Checkpoints and results go to Drive rather than `/content`,
-because Colab reclaims an idle runtime after ~90 min and kills any session at ~12 h — re-running the
-training cell then resumes from the last checkpoint. And the tab has to stay open with the machine
-awake, which a committed Kaggle run does not need. Both platforms give the same single 16 GB T4 in
-practice: the code pins to one device, so Kaggle's second card sits idle.
 
 The reward is the §11.1 scorer unchanged — the same code that produced the table above — so training
 and evaluation cannot drift apart. Three degenerate policies are watched for during the run and written
@@ -300,10 +296,10 @@ tested without torch.
 | Single-turn format, per-episode scoring, reward | done |
 | Baselines, metric table, cluster bootstrap, report | done |
 | Test-set run on a local 8B model (400 episodes, 0 failures) | done |
-| GRPO training code, reward adapter, collapse checks, Kaggle launcher | done |
+| GRPO training code, reward adapter, collapse checks, Colab launcher | done |
 | **GRPO run, figures, write-up** | **not started** |
 
-1,386 tests, all passing (`make test`, ~34 s).
+1,430 tests, all passing (`make test`, ~55 s).
 
 ### Honest limits
 

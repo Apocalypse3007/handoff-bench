@@ -551,7 +551,7 @@ class TestLoadConfig:
         assert cfg["train"]["num_generations"] == 6
 
     def test_a_t4_can_only_do_fp16(self):
-        """bf16 needs Ampere; Kaggle's free GPU is a T4, so asking for it would crash at step 0."""
+        """bf16 needs Ampere; the free hosted GPU is a T4, so asking for it would crash at step 0."""
         train = gt.load_config()["train"]
         assert train["fp16"] is True and train["bf16"] is False
 

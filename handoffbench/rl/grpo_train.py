@@ -1,6 +1,6 @@
 """GRPO training on the single-turn format (SPEC §14).
 
-Run on one free Kaggle T4 via `notebooks/kaggle/grpo.ipynb`. The heavy imports (torch, trl, peft,
+Run on one free Colab T4 via `notebooks/colab/grpo.ipynb`. The heavy imports (torch, trl, peft,
 datasets) live inside the functions that need them, so the config, the logging and the reward stay
 importable — and unit-testable — on a machine with none of them installed.
 
@@ -11,8 +11,8 @@ What is deliberate here:
 * LoRA, fp16 and gradient checkpointing are not tuning choices but the conditions for the run to fit
   at all: a T4 has no bf16 and 16 GB has to hold the policy, the frozen reference and six
   generations per prompt.
-* Checkpoints every `save_steps` and `resume=True` by default, because a Kaggle session is killed at
-  12 hours whether or not the run is finished.
+* Checkpoints every `save_steps` and `resume=True` by default, because a free hosted session ends at
+  ~12 hours, and an idle one sooner, whether or not the run is finished.
 * The probe set is evaluated every `probe_every` steps on patients held out of training, so the
   reward curve can be read against something the policy has never seen.
 """
@@ -240,7 +240,7 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
     # sdpa, not eager: eager attention takes its softmax in the model's own dtype, and Qwen2.5 in
     # fp16 overflows there — every logit comes back NaN and generation dies in `multinomial` with a
     # device-side assert. sdpa keeps that step numerically safe and matches fp32 logits exactly. This
-    # matters on Kaggle, not only here: a T4 has no bf16, so fp16 is the only mixed precision there.
+    # matters on the hosted T4, not only here: it has no bf16, so fp16 is the only mixed precision.
     policy = AutoModelForCausalLM.from_pretrained(
         model_id, torch_dtype=torch.float16 if tcfg["fp16"] else torch.float32,
         device_map={"": 0}, attn_implementation="sdpa")
