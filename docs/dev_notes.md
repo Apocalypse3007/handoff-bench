@@ -139,7 +139,7 @@ Status: **Fixed** = done and tested. **Open** = still needs a decision or later 
 
 ## 4. Medical decisions and where they come from
 
-Nobody on the team has a medical background, so every medical rule we choose is based on published guidance.
+I don't have a medical background, so every medical rule I chose is based on published guidance.
 These rules are simplified for a benchmark. They are **not** medical advice.
 
 ### Rule R9: blood thinners when platelets are low (decided 2026-12-18)

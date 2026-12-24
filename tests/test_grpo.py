@@ -581,6 +581,14 @@ class TestLoadConfig:
         assert cfg["train"]["max_completion_length"] >= 320
         assert cfg["eval"]["max_new_tokens"] >= cfg["train"]["max_completion_length"]
 
+    def test_gradient_checkpointing_stays_off(self):
+        """It corrupts generation in this stack, and the symptom looks like a formatting problem.
+
+        transformers discards the KV cache mid-decode under checkpointing, so every completion comes
+        back as token soup and scores the format penalty. `use_reentrant: False` does not fix it.
+        """
+        assert gt.load_config()["train"]["gradient_checkpointing"] is False
+
     def test_checkpoints_land_inside_the_run(self):
         train = gt.load_config()["train"]
         assert train["max_steps"] % train["save_steps"] == 0
@@ -613,8 +621,10 @@ class TestLoadConfig:
             gt.load_config(overrides={"learning_rat": 1})
 
     def test_effective_batch_counts_prompts_not_completions(self):
-        cfg = gt.load_config()
-        assert gt.effective_batch(cfg["train"]) == 4
+        """12 completions a round is 2 prompts, each answered 6 times — not a batch of 12 prompts."""
+        train = gt.load_config()["train"]
+        assert gt.generation_batch(train) == 12
+        assert gt.effective_batch(train) == 2
 
 
 class TestCheckpoints:

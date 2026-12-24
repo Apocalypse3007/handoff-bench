@@ -48,19 +48,29 @@ train:
   # micro-batching, so splitting it costs nothing. generation_batch_size stays 2x12 = 24 = 4 prompts
   # x 6 generations, so the optimiser still sees 4 prompts a step.
   per_device_train_batch_size: 2
-  # 2 x 12 = 24 completions a round = 4 prompts x 6 generations. Budget it before changing: the
+  # 2 x 6 = 12 completions a round = 2 prompts x 6 generations. Budget it before changing: the
   # reference-model logprob pass allocates generation_batch x (max_completion_length+1) x 151,936
-  # logits twice over, which is 7.0 GiB at 24 and is NOT reduced by per_device_train_batch_size --
-  # TRL 0.19.1 only chunks the policy's pass. That fits a 16 GB T4 beside a 1.5B model; it does not
-  # fit an 8 GB card, which is why `--debug` lowers this to 3.
-  gradient_accumulation_steps: 12
+  # logits twice over -- 3.5 GiB at 12, 7.0 GiB at 24 -- and that is NOT reduced by
+  # per_device_train_batch_size, because TRL 0.19.1 only chunks the policy's pass. With gradient
+  # checkpointing off (see above) the activations have to fit too, so on a 16 GB T4 the budget is
+  # roughly: 3 GB model + 3.5 GB reference logits + ~4.5 GB activations. `--debug` lowers this to 3
+  # for an 8 GB laptop card.
+  gradient_accumulation_steps: 6
   max_steps: 250
   save_steps: 50
   logging_steps: 1
   warmup_steps: 10
   lr_scheduler_type: constant_with_warmup
   max_grad_norm: 0.2
-  gradient_checkpointing: true
+  # OFF, and this is not a tuning choice. With it on, every completion came back as token soup:
+  # transformers logs "Caching is incompatible with gradient checkpointing ... Setting
+  # past_key_value=None" and discards the KV cache *during decoding*, so each token attends to a
+  # broken context. It cost five debug runs, because the symptom looks like a model that cannot
+  # follow the output format. `gradient_checkpointing_kwargs={"use_reentrant": False}`, the usual
+  # remedy, was tried and does not help. With it off the 0.5B model emits a well-formed submission
+  # naming the right field. The cost is activation memory, which is why the generation batch below
+  # is 12 rather than 24.
+  gradient_checkpointing: false
   # T4 is pre-Ampere: bf16 is unavailable, fp16 is the only mixed precision it has.
   fp16: true
   bf16: false

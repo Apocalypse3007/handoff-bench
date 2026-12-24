@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import fields
+from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from handoffbench.config import load_yaml
@@ -80,8 +81,9 @@ def _completion_text(completion: Any) -> str:
     return str(completion)
 
 
-def make_reward_fn(*, sink: list[EpisodeScore] | None = None,
-                   prefill: str = "") -> Callable[..., list[float]]:
+def make_reward_fn(*, sink: list[EpisodeScore] | None = None, prefill: str = "",
+                   sample_path: "Path | None" = None,
+                   sample_n: int = 6) -> Callable[..., list[float]]:
     """Build the reward function `GRPOTrainer` calls.
 
     TRL calls it with `completions` and one keyword list per dataset column, plus bookkeeping
@@ -94,8 +96,10 @@ def make_reward_fn(*, sink: list[EpisodeScore] | None = None,
     checks without a second pass over the data.
     """
     row_fields = {f.name for f in fields(Row)}
+    sampled = 0
 
     def reward_fn(completions: Sequence[Any], **kwargs: Any) -> list[float]:
+        nonlocal sampled
         present = {k: v for k, v in kwargs.items() if k in row_fields}
         count = len(completions)
         for name, values in present.items():
@@ -105,7 +109,15 @@ def make_reward_fn(*, sink: list[EpisodeScore] | None = None,
                 for i in range(count)]
         out: list[float] = []
         for row, completion in zip(rows, completions):
-            score = score_completion(row, _completion_text(completion), prefill=prefill)
+            text = _completion_text(completion)
+            if sample_path is not None and sampled < sample_n:
+                sampled += 1
+                given = kwargs.get("prompts")
+                shown = given[0] if isinstance(given, (list, tuple)) and given else None
+                with sample_path.open("a", encoding="utf-8") as fh:
+                    fh.write(f"--- {row.episode_id} ---\nPROMPT TAIL: "
+                             f"{str(shown)[-220:]!r}\nCOMPLETION: {prefill}{text}\n\n")
+            score = score_completion(row, text, prefill=prefill)
             if sink is not None:
                 sink.append(score)
             out.append(reward_from_score(score)[0])

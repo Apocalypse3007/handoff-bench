@@ -255,7 +255,12 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
                              task_type="CAUSAL_LM", bias="none")
 
     scores: list[Any] = []
-    reward_fn = reward_adapter.make_reward_fn(sink=scores, prefill=SUBMIT_PREFILL)
+    # The first few completions, verbatim, so a run that scores badly can be diagnosed without
+    # reproducing it. They quote chart values, so they stay in the run directory, which git ignores.
+    sample_path = out_dir / "sample_completions.txt"
+    sample_path.unlink(missing_ok=True)
+    reward_fn = reward_adapter.make_reward_fn(sink=scores, prefill=SUBMIT_PREFILL,
+                                              sample_path=sample_path)
     log_path = out_dir / "train_log.csv"
 
     args = GRPOConfig(
@@ -275,6 +280,7 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
         lr_scheduler_type=tcfg["lr_scheduler_type"],
         max_grad_norm=tcfg["max_grad_norm"],
         gradient_checkpointing=tcfg["gradient_checkpointing"],
+        gradient_checkpointing_kwargs={"use_reentrant": False},
         fp16=tcfg["fp16"], bf16=tcfg["bf16"],
         seed=tcfg["seed"],
         report_to=[],
