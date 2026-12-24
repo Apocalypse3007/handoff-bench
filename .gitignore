@@ -14,6 +14,9 @@ __pycache__/
 # the scored tables are aggregates only: no prompts, no chart values
 !/runs/**/report.json
 !/runs/**/report.md
+# debug and probe runs are throwaway: their summaries describe a smoke test, not a result
+/runs/*debug*/
+/runs/*probe*/
 # the Kaggle upload staging area: the prompts themselves are patient-derived and stay out of git,
 # the same as /data/. The dataset's metadata file is kept, since it is only a description.
 /kaggle/**/*.jsonl
