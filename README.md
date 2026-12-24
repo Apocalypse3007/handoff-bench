@@ -251,7 +251,16 @@ hb tasks prevalence                          # how often each rule fires, per da
 Training runs on a free Kaggle T4, not locally: `notebooks/kaggle/grpo.ipynb` is a thin launcher that
 clones the repo, installs the `rl` extra, scores the base model, trains, and scores the adapter with the
 same code. Qwen2.5-1.5B-Instruct, LoRA r=16 on every projection, 6 generations per prompt, fp16 (a T4
-has no bf16), 250 steps, a checkpoint every 50.
+has no bf16), 150 steps, a checkpoint every 50.
+
+**Why 150 steps and not SPEC's 250.** Measured on the real loop: ~2.5–3 min a step for this model at 12
+completions a round, so 250 steps is 10–12 h — and Kaggle stops a committed run at 12 h, before the two
+test-set evaluations (~40 min) and the periodic probes (~15 min) get their share. 150 lands at ~7–8 h.
+Nothing is lost: checkpoints every 50 steps mean a second session continues rather than restarts.
+
+Training is not practical on an 8 GB laptop card: the 1.5B needs ~11 GB here (3 GB model + 3.5 GB
+reference logits + ~4.5 GB activations), and squeezing it in would need 4-bit weights, which would make
+it a different run.
 
 ```bash
 make install-rl                 # ~3 GB of torch; only needed for the local debug step

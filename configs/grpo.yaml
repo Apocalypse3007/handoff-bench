@@ -56,7 +56,13 @@ train:
   # roughly: 3 GB model + 3.5 GB reference logits + ~4.5 GB activations. `--debug` lowers this to 3
   # for an 8 GB laptop card.
   gradient_accumulation_steps: 6
-  max_steps: 250
+  # 150, not the 250 of SPEC §14, which that section already sanctions as the short variant. At the
+  # measured rate (~54 s/step for a 0.5B with 6 completions a round, so ~2.5-3 min for a 1.5B with 12
+  # on a T4) 250 steps is 10-12 h, and Kaggle kills a committed run at 12 h -- before the two
+  # test-set evaluations (~40 min) and the probe evaluations (~15 min) have had their share. 150
+  # lands near 7-8 h. Checkpoints every 50 steps, so a second session extends it rather than redoing
+  # it: re-running the notebook resumes from the latest checkpoint.
+  max_steps: 150
   save_steps: 50
   logging_steps: 1
   warmup_steps: 10
