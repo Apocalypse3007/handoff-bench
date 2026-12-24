@@ -152,7 +152,7 @@ def evaluate(model_id: str, adapter: str | Path | None, data_file: str | Path,
         tokenizer.pad_token = tokenizer.eos_token
     model = AutoModelForCausalLM.from_pretrained(
         model_id, torch_dtype=torch.float16 if cfg["train"]["fp16"] else torch.float32,
-        device_map="auto")
+        device_map="auto", attn_implementation="sdpa")  # eager overflows in fp16; see grpo_train
     if adapter:
         from peft import PeftModel
 

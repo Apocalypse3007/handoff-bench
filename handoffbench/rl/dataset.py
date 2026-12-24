@@ -56,7 +56,11 @@ class Row:
         if missing:
             raise KeyError(f"row {payload.get('episode_id', '?')} is missing columns: {missing}")
         known = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in payload.items() if k in known})
+        values = {k: v for k, v in payload.items() if k in known}
+        for name in NESTED_COLUMNS:  # came back from an Arrow column as JSON text
+            if isinstance(values.get(name), str):
+                values[name] = json.loads(values[name])
+        return cls(**values)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -64,6 +68,13 @@ class Row:
 
 #: Every column a row has to carry. `t` is excluded: the builder does not write it.
 REQUIRED_COLUMNS: tuple[str, ...] = tuple(f.name for f in fields(Row) if f.name != "t")
+
+#: Columns holding free-form JSON rather than a scalar. `datasets` builds an Arrow table, which gives
+#: a column one type inferred from the rows it sees first — and these three do not have one. The
+#: clearest case is `evidence_spec.true_value`: a float for a lab (157.0) and a string for a drug
+#: ("warfarin, heparin"), so whichever kind of episode comes first decides the type and the other kind
+#: fails to convert. Handing them over as JSON text leaves nothing to infer; `Row.from_dict` decodes.
+NESTED_COLUMNS = ("discrepancy", "proposed_order", "evidence_spec")
 
 
 def prompt_messages(row: Row) -> list[dict[str, str]]:
@@ -99,4 +110,8 @@ def columns(rows: Sequence[Row]) -> dict[str, list[Any]]:
     if not rows:
         return {}
     names = [f.name for f in fields(Row)]
-    return {name: [getattr(row, name) for row in rows] for name in names}
+    return {name: [_encode(name, getattr(row, name)) for row in rows] for name in names}
+
+
+def _encode(name: str, value: Any) -> Any:
+    return json.dumps(value) if name in NESTED_COLUMNS else value

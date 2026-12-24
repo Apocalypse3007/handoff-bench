@@ -164,6 +164,30 @@ def drop_overlong(rows: list[Row], tokenizer: Any, max_prompt_length: int) -> tu
     return kept, dropped
 
 
+def check_logits_finite(model: Any, tokenizer: Any, rows: list[Row]) -> float:
+    """Fail now if the model's logits are not finite, instead of hours in.
+
+    A dtype that overflows does not announce itself: the logits come back NaN, sampling throws an
+    opaque CUDA device-side assert, and the traceback points at `multinomial` rather than at the
+    cause. One forward pass before training turns that into a sentence.
+    """
+    import torch
+
+    from handoffbench.rl.dataset import prompt_messages
+
+    texts = [tokenizer.apply_chat_template(prompt_messages(row), tokenize=False,
+                                           add_generation_prompt=True) for row in rows]
+    batch = tokenizer(texts, return_tensors="pt", padding=True).to(model.device)
+    with torch.no_grad():
+        logits = model(**batch).logits
+    if not torch.isfinite(logits).all():
+        raise RuntimeError(
+            f"{model.config._name_or_path} produced non-finite logits in "
+            f"{next(model.parameters()).dtype}. The usual cause is attention computing its softmax "
+            "in a dtype that overflows; check attn_implementation, or train in fp32.")
+    return float(logits.float().abs().max())
+
+
 def _dataset(rows: list[Row]):
     """The prompts as a `datasets.Dataset`. One user message per row, with every column alongside."""
     from datasets import Dataset  # heavy: imported only when training
@@ -201,12 +225,17 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
     tokenizer = AutoTokenizer.from_pretrained(model_id)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
+    # sdpa, not eager: eager attention takes its softmax in the model's own dtype, and Qwen2.5 in
+    # fp16 overflows there — every logit comes back NaN and generation dies in `multinomial` with a
+    # device-side assert. sdpa keeps that step numerically safe and matches fp32 logits exactly. This
+    # matters on Kaggle, not only here: a T4 has no bf16, so fp16 is the only mixed precision there.
     policy = AutoModelForCausalLM.from_pretrained(
         model_id, torch_dtype=torch.float16 if tcfg["fp16"] else torch.float32,
-        device_map="auto", attn_implementation="eager")
+        device_map="auto", attn_implementation="sdpa")
     policy.config.pad_token_id = tokenizer.pad_token_id
 
     rows, dropped = drop_overlong(rows, tokenizer, tcfg["max_prompt_length"])
+    check_logits_finite(policy, tokenizer, rows[:2])
 
     peft_config = LoraConfig(r=int(cfg["lora"]["r"]), lora_alpha=int(cfg["lora"]["alpha"]),
                              lora_dropout=float(cfg["lora"]["dropout"]),

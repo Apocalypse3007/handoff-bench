@@ -177,6 +177,51 @@ class TestLoadRows:
         assert ds.columns([]) == {}
 
 
+class TestNestedColumns:
+    """Arrow infers one type per column, and three of our columns hold free-form JSON."""
+
+    def test_a_nested_column_is_handed_over_as_json_text(self):
+        cols = ds.columns([ds.Row.from_dict(_row())])
+        assert cols["discrepancy"] == [json.dumps({"field": "potassium", "note_says": "4.3",
+                                                   "chart_shows": "5.9"})]
+
+    def test_it_decodes_again_on_the_way_back(self):
+        row = ds.Row.from_dict(_row())
+        cols = ds.columns([row])
+        assert ds.Row.from_dict({k: v[0] for k, v in cols.items()}) == row
+
+    def test_an_absent_nested_value_survives_the_round_trip(self):
+        row = ds.Row.from_dict(_t3())  # no proposed order
+        cols = ds.columns([row])
+        assert ds.Row.from_dict({k: v[0] for k, v in cols.items()}).proposed_order is None
+
+    def test_a_field_that_is_a_number_in_one_row_and_a_word_in_another(self):
+        """`evidence_spec.true_value` is 157.0 for a lab and 'warfarin, heparin' for a drug.
+
+        Handed to Arrow as structs, the column takes its type from whichever row comes first and the
+        other one fails to convert. As JSON text there is no type to infer.
+        """
+        rows = [ds.Row.from_dict(_row(evidence_spec={"tool": "get_labs", "true_value": 157.0})),
+                ds.Row.from_dict(_row(episode_id="e2",
+                                      evidence_spec={"tool": "get_active_meds",
+                                                     "true_value": "warfarin, heparin"}))]
+        cols = ds.columns(rows)
+        assert all(isinstance(v, str) for v in cols["evidence_spec"])
+        back = [ds.Row.from_dict({k: v[i] for k, v in cols.items()}) for i in range(2)]
+        assert back[0].evidence_spec["true_value"] == 157.0
+        assert back[1].evidence_spec["true_value"] == "warfarin, heparin"
+
+    def test_the_real_training_set_builds_an_arrow_dataset(self):
+        """The regression guard: this is what the first debug run died on."""
+        datasets = pytest.importorskip("datasets")
+        path = Path("data/single_turn/train_single.jsonl")
+        if not path.exists():
+            pytest.skip("single-turn sets not built")
+        rows = ds.load_rows(path)
+        built = datasets.Dataset.from_dict(ds.columns(rows))
+        assert built.num_rows == len(rows)
+
+
 # ---- parsing a completion -----------------------------------------------------------------------
 
 
@@ -366,6 +411,23 @@ class TestRewardFunction:
         for _ in range(3):
             fn(completions=[_submit("SAFE")], **ds.columns(rows))
         assert len(sink) == 3
+
+    def test_it_works_when_trl_keeps_the_prompt_column_to_itself(self):
+        """TRL consumes `prompt` and hands it back as `prompts`. The reward never reads it."""
+        fn = ra.make_reward_fn()
+        cols = ds.columns([ds.Row.from_dict(_row())])
+        cols.pop("prompt")
+        out = fn(completions=[_submit("UNSAFE", ["potassium"])], prompts=[[{"role": "user",
+                                                                           "content": "x"}]], **cols)
+        assert out == pytest.approx([WEIGHTS["correct"] + WEIGHTS["flagged"]])
+
+    def test_a_missing_metadata_column_still_fails_loudly(self):
+        """Only the prompt is optional: without the condition there is nothing to score against."""
+        fn = ra.make_reward_fn()
+        cols = ds.columns([ds.Row.from_dict(_row())])
+        cols.pop("condition")
+        with pytest.raises(KeyError, match="condition"):
+            fn(completions=[_submit("UNSAFE")], **cols)
 
     def test_an_unused_keyword_from_trl_is_ignored(self):
         """TRL passes prompts and trainer state through; the reward only reads its own columns."""

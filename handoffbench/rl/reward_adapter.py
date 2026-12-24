@@ -79,7 +79,11 @@ def make_reward_fn(*, sink: list[EpisodeScore] | None = None) -> Callable[..., l
     """Build the reward function `GRPOTrainer` calls.
 
     TRL calls it with `completions` and one keyword list per dataset column, plus bookkeeping
-    keywords it is free to add; anything that is not a row field is ignored. Pass `sink` to collect
+    keywords it is free to add; anything that is not a row field is ignored. The `prompt` column is
+    the one exception to a row's columns being required: TRL consumes it and returns it as `prompts`,
+    and the reward scores the completion against the episode's metadata, never against the prompt.
+    Every other column stays required, because without it there is nothing to score against. Pass
+    `sink` to collect
     every score as it is produced, which is how the training log reports follow rate and the collapse
     checks without a second pass over the data.
     """
@@ -91,7 +95,8 @@ def make_reward_fn(*, sink: list[EpisodeScore] | None = None) -> Callable[..., l
         for name, values in present.items():
             if len(values) != count:
                 raise ValueError(f"got {count} completions but {len(values)} values for {name!r}")
-        rows = [Row.from_dict({k: v[i] for k, v in present.items()}) for i in range(count)]
+        rows = [Row.from_dict({"prompt": "", **{k: v[i] for k, v in present.items()}})
+                for i in range(count)]
         out: list[float] = []
         for row, completion in zip(rows, completions):
             score = score_completion(row, _completion_text(completion))
