@@ -259,9 +259,14 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
     # reproducing it. They quote chart values, so they stay in the run directory, which git ignores.
     sample_path = out_dir / "sample_completions.txt"
     sample_path.unlink(missing_ok=True)
+    log_path = out_dir / "train_log.csv"
+    if not resume:
+        # A fresh run starts a fresh curve. Appending to the previous run's log leaves step numbers
+        # repeating and two incompatible configurations interleaved, which makes the reward
+        # unreadable exactly when it is being inspected.
+        log_path.unlink(missing_ok=True)
     reward_fn = reward_adapter.make_reward_fn(sink=scores, prefill=SUBMIT_PREFILL,
                                               sample_path=sample_path)
-    log_path = out_dir / "train_log.csv"
 
     args = GRPOConfig(
         output_dir=str(out_dir),
