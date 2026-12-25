@@ -136,7 +136,11 @@ def _probability(raw: object) -> float | None:
         return None
     try:
         value = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError, not ValueError, is what `float()` raises for an int too large to convert.
+        # JSON puts no bound on an integer literal, so `"probability": 1` followed by 400 zeros
+        # parses to a Python int and used to crash the run. Written as `1e400` it parses to a
+        # float infinity instead, which is caught by the range check below.
         raise ProtocolError("'probability' must be a number between 0 and 1.") from None
     if not 0.0 <= value <= 1.0:
         raise ProtocolError("'probability' must be between 0 and 1 (not a percentage).")
@@ -154,7 +158,13 @@ def _discrepancies(raw: object) -> tuple[list[dict[str, str]], int]:
     kept: list[dict[str, str]] = []
     dropped = 0
     for row in rows:
-        if not isinstance(row, dict) or row.get("field") not in ALLOWED_FIELDS:
+        # `field` must be a string before it is looked up: ALLOWED_FIELDS is a frozenset, so testing
+        # membership of a list or a dict raises `TypeError: unhashable type` instead of returning
+        # False. A model really does write {"field": ["potassium", "bun"]}, and that killed a
+        # training run eight minutes in. A malformed discrepancy is dropped and counted, never
+        # raised: the answer it accompanies still stands.
+        field = row.get("field") if isinstance(row, dict) else None
+        if not isinstance(field, str) or field not in ALLOWED_FIELDS:
             dropped += 1
             continue
         kept.append({"field": str(row["field"]),

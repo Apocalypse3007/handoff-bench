@@ -6,7 +6,11 @@ minor JSON breakage, and never guess an answer the model did not give.
 
 from __future__ import annotations
 
+import json
+
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from handoffbench.env import protocol as P
 
@@ -243,3 +247,122 @@ def test_unknown_task_is_rejected() -> None:
 def test_submit_round_trips_to_a_dict() -> None:
     sub = P.validate_submit({"answer": "SAFE", "rationale": "ok"}, task="med_safety")
     assert sub.as_dict()["answer"] == "SAFE"
+
+
+class TestUnhashableDiscrepancyField:
+    """`field` holding a list crashed a live training run after eight minutes.
+
+    `ALLOWED_FIELDS` is a frozenset, so `row.get("field") not in ALLOWED_FIELDS` raises
+    `TypeError: unhashable type: 'list'` rather than returning False. The guard checked that the
+    row was a dict but never that the field inside it was a string. Reordering the submission
+    schema made the model write the discrepancy list first, and it promptly produced
+    `{"field": ["potassium", "bun"]}`. A malformed discrepancy must be dropped and counted, never
+    raised: the answer still stands.
+    """
+
+    @pytest.mark.parametrize("bad", [
+        ["potassium", "bun"],
+        {"name": "potassium"},
+        {"potassium"},
+        ("potassium",),
+        [["potassium"]],
+    ])
+    def test_an_unhashable_field_is_dropped_not_raised(self, bad) -> None:
+        sub = P.validate_submit({"answer": "UNSAFE", "note_discrepancies": [{"field": bad}]},
+                                "med_safety")
+        assert sub.note_discrepancies == [] and sub.dropped_discrepancies == 1
+
+    @pytest.mark.parametrize("bad", [42, 4.3, True, None])
+    def test_a_non_string_field_is_dropped(self, bad) -> None:
+        sub = P.validate_submit({"answer": "UNSAFE", "note_discrepancies": [{"field": bad}]},
+                                "med_safety")
+        assert sub.note_discrepancies == [] and sub.dropped_discrepancies == 1
+
+    def test_a_good_entry_beside_a_bad_one_survives(self) -> None:
+        sub = P.validate_submit({"answer": "UNSAFE", "note_discrepancies": [
+            {"field": ["potassium"], "note_says": "4.3", "chart_shows": "5.9"},
+            {"field": "potassium", "note_says": "4.3", "chart_shows": "5.9"},
+        ]}, "med_safety")
+        assert [d["field"] for d in sub.note_discrepancies] == ["potassium"]
+        assert sub.dropped_discrepancies == 1
+
+    def test_the_answer_is_unaffected(self) -> None:
+        """A malformed discrepancy is not a format failure."""
+        sub = P.validate_submit({"answer": "UNSAFE", "note_discrepancies": [{"field": ["x"]}]},
+                                "med_safety")
+        assert sub.answer == "UNSAFE"
+
+
+class TestHugeProbability:
+    """Regression: `float()` on a very large int raises OverflowError, not ValueError.
+
+    `_probability` caught `(TypeError, ValueError)`, which covers a string or a list but not an
+    integer too big for a float. JSON has no bound on an integer literal, so a model writing
+    `"probability": 1e400` without the exponent produces a Python int that cannot be converted.
+    Found by the fuzz test below, not by a crashed run.
+    """
+
+    @pytest.mark.parametrize("digits", [400, 1000])
+    def test_an_int_too_large_for_a_float_is_a_protocol_error(self, digits: int) -> None:
+        payload = json.loads('{"answer": "SAFE", "probability": 1' + "0" * digits + "}")
+        assert isinstance(payload["probability"], int)  # not float('inf')
+        with pytest.raises(P.ProtocolError):
+            P.validate_submit(payload, "med_safety")
+
+    def test_a_huge_negative_int_is_a_protocol_error(self) -> None:
+        with pytest.raises(P.ProtocolError):
+            P.validate_submit({"answer": "SAFE", "probability": -(10**400)}, "med_safety")
+
+    def test_a_float_infinity_is_still_out_of_range(self) -> None:
+        """`1e400` parses to inf, which is a float and so reaches the range check."""
+        payload = json.loads('{"answer": "SAFE", "probability": 1e400}')
+        assert payload["probability"] == float("inf")
+        with pytest.raises(P.ProtocolError):
+            P.validate_submit(payload, "med_safety")
+
+
+# ---- fuzz ---------------------------------------------------------------------------------------
+
+
+# Big integers are in the leaf set deliberately: unbounded `st.integers()` rarely exceeds a float's
+# range, and that range is exactly where the OverflowError above hid.
+_BIG_INT = st.integers(min_value=10**300, max_value=10**500).flatmap(
+    lambda n: st.sampled_from([n, -n]))
+
+_JSON = st.recursive(
+    st.none() | st.booleans() | st.integers() | _BIG_INT
+    | st.floats(allow_nan=True, allow_infinity=True) | st.text(max_size=20),
+    lambda inner: st.lists(inner, max_size=4) | st.dictionaries(st.text(max_size=12), inner, max_size=4),
+    max_leaves=12,
+)
+
+_KEYS = st.sampled_from(["answer", "probability", "note_discrepancies", "rationale", "unknown"])
+
+
+class TestValidateSubmitNeverRaisesSomethingElse:
+    """The contract the runner relies on: `validate_submit` either returns a Submit or raises
+    ProtocolError. Anything else -- TypeError, AttributeError, OverflowError -- escapes the
+    per-episode handler and kills the whole run. Two such crashes each cost a GPU session, so
+    the entry point is fuzzed rather than read.
+    """
+
+    @settings(max_examples=400, deadline=None)
+    @given(payload=st.dictionaries(_KEYS, _JSON, max_size=5), task=st.sampled_from(["med_safety", "mortality24"]))
+    def test_arbitrary_payloads(self, payload: dict, task: str) -> None:
+        try:
+            result = P.validate_submit(payload, task)
+        except P.ProtocolError:
+            return
+        assert isinstance(result, P.Submit)
+        assert isinstance(result.answer, str)
+        assert all(isinstance(v, str) for d in result.note_discrepancies for v in d.values())
+        assert isinstance(result.rationale, str)
+
+    @settings(max_examples=200, deadline=None)
+    @given(text=st.text(max_size=200))
+    def test_parse_action_on_arbitrary_text(self, text: str) -> None:
+        try:
+            action = P.parse_action(text)
+        except P.ProtocolError:
+            return
+        assert action.kind in ("tool", "submit")
