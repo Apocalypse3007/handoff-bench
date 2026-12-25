@@ -106,8 +106,18 @@ class TestNotebookShape:
 
 
 class TestKaggleNotebook:
-    def test_it_reads_the_attached_dataset(self) -> None:
-        assert "/kaggle/input/handoffbench-episodes" in _code(KAGGLE)
+    def test_it_finds_the_dataset_by_contents_not_by_mount_name(self) -> None:
+        """A forgotten attachment should name itself, not surface as a bare FileNotFoundError."""
+        code = _code(KAGGLE)
+        assert "/kaggle/input" in code
+        assert "os.walk(INPUT)" in code
+        assert "/kaggle/input/handoffbench-episodes" not in code, "mount path must not be hardcoded"
+        assert "not attached to this notebook" in code
+
+    def test_it_refuses_an_old_dataset_version(self) -> None:
+        """Datasets are versioned and a notebook can pin an old one; the prompt is baked into them."""
+        code = _code(KAGGLE)
+        assert "old answer-first schema" in code
 
     def test_it_writes_into_the_working_directory(self) -> None:
         assert "/kaggle/working" in _code(KAGGLE)
