@@ -530,19 +530,16 @@ def grpo_train_cmd(
 ) -> None:
     """Train a LoRA adapter with GRPO on the single-turn set (SPEC §14). Needs the `rl` extra."""
     from handoffbench.config import resolve
-    from handoffbench.rl.grpo_train import load_config, train
+    from handoffbench.rl.grpo_train import debug_overrides, load_config, train
 
     _setup_logging()
     cfg = load_config()
     overrides: dict[str, object] = {}
     if debug:
-        overrides["max_steps"] = 20
-        overrides["save_steps"] = 10
-        # One generation group per round, not four. TRL 0.19.1 chunks the policy's logprob pass by
-        # per_device_train_batch_size but computes the reference model's over the whole generation
-        # batch, and at 24 sequences that single allocation is 7 GiB -- more than an 8 GB laptop card
-        # has left after the model. The debug run exists to prove the loop, not the memory envelope.
-        overrides["gradient_accumulation_steps"] = 3
+        # One generation group a round, derived from the config rather than fixed here: a hard-coded
+        # value silently stopped dividing num_generations when the micro-batch changed, and killed
+        # the local pre-flight check. See `debug_overrides`.
+        overrides.update(debug_overrides(cfg["train"]))
         model = model or cfg["debug_model"]
     if steps:
         overrides["max_steps"] = steps

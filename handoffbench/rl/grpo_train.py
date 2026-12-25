@@ -92,6 +92,27 @@ def load_config(path: str | Path = "configs/grpo.yaml", *,
     return cfg
 
 
+def debug_overrides(train: dict[str, Any]) -> dict[str, Any]:
+    """Config overrides for the local `--debug` run: a short loop on the small model.
+
+    `gradient_accumulation_steps` is DERIVED, not fixed. It used to be a hard-coded 3, which made a
+    generation batch of 2 x 3 = 6 and divided evenly by `num_generations: 6`. Dropping
+    `per_device_train_batch_size` to 1 for the T4's memory turned it into 1 x 3 = 3, and
+    `load_config` rightly refused to split a group of 6 across optimiser steps -- so the one command
+    that runs the whole loop locally died on a config error, for several commits, while hosted runs
+    were failing for want of exactly that check. Deriving it keeps the debug run at one whole
+    generation group a round whatever either knob becomes: the smallest batch that still gives GRPO
+    a reward spread to learn from, and -- now the reference logprob pass is chunked -- one that fits
+    beside an 8 GB card already holding a served model.
+    """
+    per_device = max(1, int(train["per_device_train_batch_size"]))
+    return {
+        "max_steps": 20,
+        "save_steps": 10,
+        "gradient_accumulation_steps": max(1, int(train["num_generations"]) // per_device),
+    }
+
+
 def generation_batch(train: dict[str, Any]) -> int:
     """Completions generated per optimiser step, as TRL derives it (single process)."""
     return int(train["per_device_train_batch_size"]) * int(train["gradient_accumulation_steps"])

@@ -743,6 +743,61 @@ class TestRequireSingleGpu:
             gt.require_single_gpu(self._Torch(2))
 
 
+class TestDebugOverrides:
+    """`make grpo-debug` is the pre-flight check before spending a hosted GPU session, and it was
+    dead for several commits.
+
+    The overrides hard-coded `gradient_accumulation_steps: 3`, which was a generation batch of
+    2 x 3 = 6 and divided evenly by `num_generations: 6`. Dropping per_device_train_batch_size to 1
+    for the T4 made it 1 x 3 = 3, which the divisibility guard rejects -- so the one command that
+    runs the whole loop locally stopped working at exactly the point several hosted runs were
+    failing. The main config had this test; the debug config did not. Derive the value rather than
+    hard-code it, so the next change to either knob cannot break it again.
+    """
+
+    def test_the_debug_config_loads(self):
+        """The test that would have caught it: the real config plus the real overrides."""
+        train = gt.load_config()["train"]
+        cfg = gt.load_config(overrides=gt.debug_overrides(train))
+        assert cfg["train"]["max_steps"] == 20
+
+    def test_the_group_size_divides_the_debug_generation_batch(self):
+        train = gt.load_config()["train"]
+        debug = gt.load_config(overrides=gt.debug_overrides(train))["train"]
+        assert gt.generation_batch(debug) % debug["num_generations"] == 0
+
+    def test_it_generates_exactly_one_group_a_round(self):
+        """One group is the smallest batch that still gives GRPO a spread to learn from."""
+        train = gt.load_config()["train"]
+        debug = gt.load_config(overrides=gt.debug_overrides(train))["train"]
+        assert gt.generation_batch(debug) == debug["num_generations"]
+
+    @pytest.mark.parametrize("per_device,num_generations,expected", [
+        (1, 6, 6),   # the real config: what the hard-coded 3 should have been
+        (2, 6, 3),   # the config it was written against
+        (1, 4, 4),
+        (2, 8, 4),
+        (3, 6, 2),
+    ])
+    def test_it_tracks_both_knobs(self, per_device, num_generations, expected):
+        over = gt.debug_overrides({"per_device_train_batch_size": per_device,
+                                   "num_generations": num_generations})
+        assert over["gradient_accumulation_steps"] == expected
+
+    def test_it_shortens_the_run(self):
+        over = gt.debug_overrides({"per_device_train_batch_size": 1, "num_generations": 6})
+        assert over["max_steps"] == 20 and over["save_steps"] == 10
+
+    def test_every_key_is_a_known_train_key(self):
+        """load_config refuses an unknown override, so a typo here would fail only under --debug."""
+        over = gt.debug_overrides(gt.load_config()["train"])
+        assert set(over) <= set(gt.REQUIRED["train"])
+
+    def test_a_micro_batch_larger_than_the_group_still_gives_at_least_one(self):
+        over = gt.debug_overrides({"per_device_train_batch_size": 12, "num_generations": 6})
+        assert over["gradient_accumulation_steps"] == 1
+
+
 class TestChunkedReferenceLogps:
     """TRL 0.19.1 chunks the policy's logprob pass but not the reference model's.
 
