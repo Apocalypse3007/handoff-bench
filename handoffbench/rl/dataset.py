@@ -85,7 +85,19 @@ NESTED_COLUMNS = ("discrepancy", "proposed_order", "evidence_spec")
 #: that cannot write the format can never be taught anything — including the format. The prefill fixes
 #: syntax only: which answer, which fields are flagged and what the rationale says are all still the
 #: model's to choose. The multi-turn benchmark does not use it, and its reported numbers are untouched.
-SUBMIT_PREFILL = '<submit>{"answer": "'
+#:
+#: It prefills `note_discrepancies`, NOT `answer`, and that ordering is the whole point. With
+#: `{"answer": "` the verdict is the first token generated, before a word of reasoning exists, and the
+#: base model's prior on that token is overwhelmingly SAFE: the first GRPO run answered SAFE on
+#: 1783 of 1786 parsed completions, every generation group therefore shared one `correct` and one
+#: `follow` term, and half of all groups had zero reward variance (mean frac_reward_zero_std 0.497).
+#: GRPO learns only from the spread inside a group, so the answer could never move — the probe
+#: metrics were bit-identical at steps 50, 100 and 150 — while flagging, the one dimension that did
+#: vary, drifted upward. Listing the discrepancies first makes the verdict conditional on evidence
+#: the model has already committed to in context, and that evidence genuinely varies between samples.
+#: `answer` stays ahead of `rationale` so a rambling rationale truncates explanation rather than the
+#: verdict; a truncated answer would score the format penalty and re-flatten the reward.
+SUBMIT_PREFILL = '<submit>{"note_discrepancies": '
 
 
 def prompt_text(row: Row, tokenizer: Any) -> str:

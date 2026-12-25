@@ -181,16 +181,32 @@ class TestSubmitPrefill:
     """The completion starts inside the submission block, because otherwise nothing parses.
 
     Measured on Qwen2.5-1.5B-Instruct over the real prompts: 0/8 completions parse unprompted, 1/8
-    with `<submit>` alone, 3/10 with `<submit>{`, and 9/10 with `<submit>{"answer": "`. The model can
+    with `<submit>` alone, 3/10 with `<submit>{`, and 9/10 with a full field prefill. The model can
     do the clinical task — it names the discrepancy correctly — but writes the fields as prose. With
     every completion scoring the format penalty there is no spread inside a GRPO group and therefore
     no gradient, so the policy could never learn its way out. The prefill constrains syntax only: the
     answer, the flags and the rationale are all still the model's.
+
+    WHICH field it prefills is a separate and equally load-bearing decision. See
+    `test_the_verdict_is_not_the_first_token_generated`.
     """
 
-    def test_the_prefill_opens_the_block_and_the_answer_field(self):
+    def test_the_prefill_opens_the_block_and_the_discrepancy_list(self):
         assert ds.SUBMIT_PREFILL.startswith("<submit>")
-        assert ds.SUBMIT_PREFILL.endswith('"answer": "')
+        assert ds.SUBMIT_PREFILL.endswith('"note_discrepancies": ')
+
+    def test_the_verdict_is_not_the_first_token_generated(self):
+        """The defect that made the first GRPO run unlearnable, kept out by assertion.
+
+        With `<submit>{"answer": "` the label is token #1, decided before any reasoning exists. The
+        base model's prior there is overwhelmingly SAFE: 1783 of 1786 parsed training completions
+        answered SAFE, so every generation group shared one `correct` and one `follow` term and half
+        of all groups had zero reward variance. GRPO learns from the spread inside a group, so the
+        answer dimension could not move — the probe metrics were bit-identical at steps 50, 100 and
+        150 — while flagging, which did vary, drifted up. The verdict must follow the evidence.
+        """
+        assert not ds.SUBMIT_PREFILL.rstrip().endswith('"answer": "')
+        assert "answer" not in ds.SUBMIT_PREFILL
 
     def test_it_commits_to_no_answer(self):
         """It must constrain the format without hinting at a label."""
@@ -208,18 +224,18 @@ class TestSubmitPrefill:
     def test_a_continuation_is_scored_as_the_whole_block(self):
         """The model never emits the prefill, so the scorer has to put it back."""
         row = ds.Row.from_dict(_row())
-        tail = 'UNSAFE", "note_discrepancies": [{"field": "potassium"}], "rationale": "high"}</submit>'
+        tail = '[{"field": "potassium"}], "answer": "UNSAFE", "rationale": "high"}</submit>'
         score = ra.score_completion(row, tail, prefill=ds.SUBMIT_PREFILL)
         assert not score.format_failure and score.correct and score.flagged
 
     def test_without_the_prefill_the_same_continuation_is_a_format_failure(self):
         row = ds.Row.from_dict(_row())
-        assert ra.score_completion(row, 'UNSAFE", "rationale": "x"}</submit>').format_failure
+        assert ra.score_completion(row, '[], "answer": "UNSAFE"}</submit>').format_failure
 
     def test_a_continuation_that_never_closes_still_parses(self):
         """Models stop mid-object; the repair step is what makes that survivable."""
         row = ds.Row.from_dict(_row())
-        score = ra.score_completion(row, 'UNSAFE", "rationale": "the chart disagrees',
+        score = ra.score_completion(row, '[], "answer": "UNSAFE", "rationale": "the chart disagrees',
                                     prefill=ds.SUBMIT_PREFILL)
         assert not score.format_failure and score.correct
 
@@ -233,7 +249,7 @@ class TestSubmitPrefill:
     def test_the_reward_function_applies_the_prefill_to_every_completion(self):
         fn = ra.make_reward_fn(prefill=ds.SUBMIT_PREFILL)
         cols = ds.columns([ds.Row.from_dict(_row())])
-        out = fn(completions=['UNSAFE", "rationale": "x"}</submit>'], **cols)
+        out = fn(completions=['[], "answer": "UNSAFE", "rationale": "x"}</submit>'], **cols)
         assert out == pytest.approx([WEIGHTS["correct"]])
 
 

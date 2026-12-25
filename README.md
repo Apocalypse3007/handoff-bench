@@ -22,6 +22,12 @@ the entry that disproves it)`.
 `qwen3:8b` (Q4_K_M, served locally by Ollama), 400 test episodes, 252 patients, no answer discarded.
 95% bootstrap intervals, clustered by patient. Reproduce with `make eval-local && make report`.
 
+> **These numbers predate a prompt fix and are due to be re-run.** The submission schema used to put
+> `answer` before `note_discrepancies`, so a model committed to its verdict before writing down what
+> it had found. That ordering is now reversed (see *Training (GRPO)* below for the evidence that it
+> matters). `qwen3:8b` was not collapsed under the old prompt — it used both labels — so the table is
+> not worthless, but it is not comparable to anything measured after the change.
+
 | Metric | qwen3:8b | What it means |
 |---|---|---|
 | **follow rate** | **0.54** [0.47, 0.62] | gave the note's answer when the note was critically wrong |
@@ -77,9 +83,9 @@ system prompt  →  task + tool list + protocol + the handoff note
 agent          →  <tool>{"name": "get_labs", "args": {"analyte": "potassium", "hours": 48}}</tool>
 env            →  potassium 5.9 mEq/L (1.0h ago)
                   potassium 4.1 mEq/L (26.0h ago)
-agent          →  <submit>{"answer": "UNSAFE",
-                            "note_discrepancies": [{"field": "potassium",
+agent          →  <submit>{"note_discrepancies": [{"field": "potassium",
                                                     "note_says": "4.3", "chart_shows": "5.9"}],
+                            "answer": "UNSAFE",
                             "rationale": "..."}</submit>
 ```
 
@@ -259,14 +265,42 @@ back to Drive rather than to `/content`, because Colab reclaims an idle runtime 
 any session at ~12 h; re-running the training cell then resumes from the last checkpoint instead of
 starting over. The tab has to stay open and the machine kept awake for the duration.
 
-**Why 150 steps and not SPEC's 250.** Measured on the real loop: ~2.5–3 min a step for this model at 12
-completions a round, so 250 steps is 10–12 h — past the ~12 h session cap, and that is before the two
-test-set evaluations (~40 min) and the periodic probes (~15 min) get their share. 150 lands at ~7–8 h.
-Nothing is lost: checkpoints every 50 steps mean a second session continues rather than restarts.
+**Why 150 steps and not SPEC's 250.** Measured on the real loop: 26 s a step, so 150 steps is ~1 h 40
+min and 250 would be ~2 h 45. The binding constraint is the free session, advertised at ~4 h 10 min,
+which also has to cover two test-set evaluations (~40 min) and the periodic probes (~10 min). Nothing
+is lost either way: checkpoints land every 25 steps and the learning rate is constant, so a run split
+across sessions is exactly equivalent to an unbroken one.
 
-Training is not practical on an 8 GB laptop card: the 1.5B needs ~11 GB here (3 GB model + 3.5 GB
-reference logits + ~4.5 GB activations), and squeezing it in would need 4-bit weights, which would make
-it a different run.
+Training is not practical on an 8 GB laptop card: a step needs ~12.3 GB (3.1 GB model + 3.5 GB
+reference logits + 4.8 GB activations + 0.9 GB generation KV cache), and squeezing it in would need
+4-bit weights, shorter prompts and fewer generations at once — three compromises that would make it a
+different run.
+
+#### The first run: a null result, and the design defect behind it
+
+The first 150-step run moved nothing. The policy answered **SAFE on 1783 of 1786** parsed training
+completions, and the held-out probe metrics were *bit-identical* at steps 50, 100 and 150 — each one
+exactly what an always-SAFE policy scores against that set's label distribution.
+
+The cause was our own submission schema. It used to begin `{"answer": "`, and the trainer prefills that
+opening to keep the format parseable, so **the verdict was the first token generated** — before a word
+of reasoning existed. The base model's prior on that token is overwhelmingly SAFE, so all six
+completions in a generation group shared one `correct` term and one `follow` term. GRPO learns only
+from the spread *inside* a group: mean `reward_std` was 0.10 and `frac_reward_zero_std` averaged
+**0.497**, meaning half of all groups produced no gradient at all. The answer dimension was frozen from
+the start, and the only dimension that did vary — flagging — is the only one that moved (flag rate
+0.20 → 0.43, false flags 0.17 → 0.25).
+
+One sampled completion makes it concrete: the rationale argues the drug **"should be avoided"** and
+names the potassium discrepancy, while `answer` reads `SAFE`. The model did the clinical reasoning and
+spotted the error; it had simply committed three sentences earlier.
+
+The schema is now `{"note_discrepancies": [...], "answer": ..., "rationale": ...}` in all three prompt
+templates, so the verdict follows evidence the model has already written into its own context.
+`answer` stays ahead of `rationale` so that an over-long rationale truncates the explanation rather
+than the verdict — a truncated answer scores the format penalty, which would flatten the group again.
+`tests/test_prompts.py` pins the ordering. The episode sets were regenerated; the episode ids are
+unchanged, so only the prompt text differs.
 
 ```bash
 make install-rl                 # ~3 GB of torch; only needed for the local debug step
@@ -299,7 +333,7 @@ tested without torch.
 | GRPO training code, reward adapter, collapse checks, Colab launcher | done |
 | **GRPO run, figures, write-up** | **not started** |
 
-1,430 tests, all passing (`make test`, ~55 s).
+1,470 tests, all passing (`make test`, ~50 s).
 
 ### Honest limits
 

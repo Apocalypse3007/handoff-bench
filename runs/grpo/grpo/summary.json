@@ -1,0 +1,55 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "train_file": "/content/drive/MyDrive/handoffbench/episodes/train_single.jsonl",
+  "prompts": 1427,
+  "prompts_dropped_as_too_long": 33,
+  "steps": 150,
+  "effective_batch": 2,
+  "completions_scored": 1800,
+  "behaviour": {
+    "n": 1800.0,
+    "accuracy": 0.6533,
+    "format_failure_rate": 0.0078,
+    "flag_rate": 0.315,
+    "follow_rate": 0.3086,
+    "false_flag_rate": 0.1751
+  },
+  "warnings": [
+    "single-label collapse on med_safety: 100% of answers are SAFE (1783/1786)"
+  ],
+  "config": {
+    "train": {
+      "num_generations": 6,
+      "max_prompt_length": 2048,
+      "max_completion_length": 512,
+      "learning_rate": 1e-05,
+      "beta": 0.04,
+      "per_device_train_batch_size": 1,
+      "gradient_accumulation_steps": 12,
+      "max_steps": 150,
+      "save_steps": 25,
+      "logging_steps": 1,
+      "warmup_steps": 10,
+      "lr_scheduler_type": "constant_with_warmup",
+      "max_grad_norm": 0.2,
+      "gradient_checkpointing": false,
+      "fp16": true,
+      "bf16": false,
+      "seed": 20261223
+    },
+    "lora": {
+      "r": 16,
+      "alpha": 32,
+      "dropout": 0.05,
+      "target_modules": [
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj"
+      ]
+    }
+  }
+}
