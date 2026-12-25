@@ -51,12 +51,15 @@ train:
   # the micro-batching, and gradient_accumulation_steps below absorbs the difference exactly.
   per_device_train_batch_size: 1
   # 1 x 12 = 12 completions a round = 2 prompts x 6 generations, unchanged from the 2 x 6 it
-  # replaces. Budget the memory before changing it: the reference-model logprob pass allocates
-  # generation_batch x (max_completion_length+1) x 151,936 logits twice over -- 3.5 GiB at 12, 7.0
-  # GiB at 24 -- and that is NOT reduced by per_device_train_batch_size, because TRL 0.19.1 only
-  # chunks the policy's pass. On a 16 GB T4 the budget is roughly: 3 GB model + 3.5 GB reference
-  # logits + ~4.8 GB activations + ~0.9 GB generation KV cache. `--debug` lowers this to 3 for an
-  # 8 GB laptop card.
+  # replaces. Budget the memory before changing it. TRL 0.19.1 passes a chunk size only at the
+  # POLICY logprob call site, so the reference-model pass fell back to the whole generation batch
+  # and materialised generation_batch x (max_completion_length+1) x 151,936 logits in one
+  # contiguous block -- 3.48 GiB at 12, 7.0 GiB at 24, and not reduced by
+  # per_device_train_batch_size. A T4 run died asking for exactly that block. `grpo_train.py` now
+  # wraps the trainer in `chunked_reference_logps`, which supplies this micro-batch as the default
+  # and drops the peak to one chunk (~0.3 GiB) with identical numerics. On a 16 GB T4 the budget is
+  # now roughly: 3 GB model + ~0.3 GB reference logits + ~4.8 GB activations + ~0.9 GB generation
+  # KV cache. `--debug` lowers this to 3 for an 8 GB laptop card.
   gradient_accumulation_steps: 12
   # 150, not the 250 of SPEC §14, which that section already sanctions as the short variant. 250
   # steps does not fit any free session: a free Colab runtime is advertised at ~4 h 10 min, not the

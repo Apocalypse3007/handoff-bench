@@ -104,6 +104,17 @@ class TestNotebookShape:
         assert "CUDA_VISIBLE_DEVICES" in first, "must be set in the first code cell"
         assert "import torch" not in first, "torch must not be imported before it is set"
 
+    def test_it_sets_the_allocator_before_importing_torch(self, path: Path) -> None:
+        """Both launchers, not just one. This was in the Colab cell and not the Kaggle one, and the
+        Kaggle run died on a 3.48 GiB contiguous request with 6.75 GiB reserved but unallocated --
+        the fragmentation this flag exists to prevent. Like CUDA_VISIBLE_DEVICES it is read once,
+        when the CUDA context is created, so setting it after torch is imported does nothing."""
+        first = _cells(path, "code")[0]
+        assert 'os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"' in first, (
+            "the allocator flag must be set in the first code cell"
+        )
+        assert "import torch" not in first, "torch must not be imported before it is set"
+
     def test_it_reports_collapse_warnings(self, path: Path) -> None:
         assert 'summary["warnings"]' in _code(path)
 

@@ -743,6 +743,90 @@ class TestRequireSingleGpu:
             gt.require_single_gpu(self._Torch(2))
 
 
+class TestChunkedReferenceLogps:
+    """TRL 0.19.1 chunks the policy's logprob pass but not the reference model's.
+
+    `grpo_trainer.py` passes `batch_size=per_device_train_batch_size` at the policy call site and
+    nothing at the two reference-model call sites, so `batch_size or input_ids.size(0)` falls back to
+    the WHOLE generation batch. At 12 completions x 513 x 151,936 vocab in fp32 that is one 3.48 GiB
+    contiguous allocation, which is exactly what the T4 could not find a block for. Chunking it is
+    numerically exact: the pass runs under `no_grad`, the loop slices the batch dimension, the
+    log-softmax is per row, and `torch.cat` restores the original order.
+    """
+
+    class _Base:
+        """Stands in for GRPOTrainer: records the chunk size its loop would use."""
+
+        def __init__(self):
+            self.seen = []
+
+        def _get_per_token_logps(self, model, input_ids, attention_mask, logits_to_keep,
+                                 batch_size=None):
+            self.seen.append(batch_size or len(input_ids))
+            return ("logps", batch_size or len(input_ids))
+
+    def _trainer(self, micro_batch=1):
+        cls = gt.chunked_reference_logps(self._Base, micro_batch)
+        return cls()
+
+    def test_an_absent_batch_size_becomes_the_micro_batch(self):
+        """The reference call sites pass nothing; without this they process all 12 at once."""
+        t = self._trainer(micro_batch=1)
+        t._get_per_token_logps(None, list(range(12)), None, 512)
+        assert t.seen == [1]
+
+    def test_an_explicit_batch_size_is_left_alone(self):
+        """The policy call site already passes one, and it must not be overridden."""
+        t = self._trainer(micro_batch=1)
+        t._get_per_token_logps(None, list(range(12)), None, 512, 4)
+        assert t.seen == [4]
+
+    @pytest.mark.parametrize("micro_batch", [1, 2, 3])
+    def test_it_uses_the_configured_micro_batch(self, micro_batch):
+        t = self._trainer(micro_batch=micro_batch)
+        t._get_per_token_logps(None, list(range(12)), None, 512)
+        assert t.seen == [micro_batch]
+
+    def test_the_return_value_is_passed_straight_through(self):
+        """It is a memory fix, not a change of what is computed."""
+        t = self._trainer(micro_batch=1)
+        assert t._get_per_token_logps(None, [0], None, 512) == ("logps", 1)
+
+    def test_it_subclasses_rather_than_patching_the_library(self):
+        cls = gt.chunked_reference_logps(self._Base, 1)
+        assert issubclass(cls, self._Base) and cls is not self._Base
+        # the library class keeps its own behaviour for anything else that uses it
+        base = self._Base()
+        base._get_per_token_logps(None, list(range(12)), None, 512)
+        assert base.seen == [12]
+
+    def test_the_override_still_matches_trl(self):
+        """The override forwards positionally, so a renamed or reordered parameter would corrupt the
+        reference logps rather than fail. Pin the signature it was written against."""
+        trl = pytest.importorskip("trl")
+        import inspect
+
+        params = list(inspect.signature(
+            trl.GRPOTrainer._get_per_token_logps).parameters)
+        assert params == ["self", "model", "input_ids", "attention_mask", "logits_to_keep",
+                          "batch_size"], f"TRL {trl.__version__} changed the signature: {params}"
+
+    def test_trl_still_leaves_the_reference_pass_unchunked(self):
+        """If a TRL upgrade starts passing a batch size at the reference call sites, this subclass
+        becomes dead weight and should go. Until then it is load-bearing."""
+        trl = pytest.importorskip("trl")
+        import inspect
+
+        src = inspect.getsource(trl.GRPOTrainer._generate_and_score_completions)
+        ref_calls = [line for line in src.splitlines() if "ref_per_token_logps = self._get_per" in line]
+        assert ref_calls, f"TRL {trl.__version__} no longer computes ref logps the same way"
+
+    def test_a_micro_batch_below_one_is_refused(self):
+        """A chunk of 0 would make TRL's `range(0, n, 0)` raise, long after this call."""
+        with pytest.raises(ValueError, match="at least 1"):
+            gt.chunked_reference_logps(self._Base, 0)
+
+
 class TestCheckpoints:
     def test_the_latest_checkpoint_is_found_by_step_not_by_name(self, tmp_path):
         for step in (50, 100, 250):

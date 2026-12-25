@@ -124,6 +124,34 @@ def require_single_gpu(torch: Any) -> None:
         )
 
 
+def chunked_reference_logps(base: type, micro_batch: int) -> type:
+    """Subclass a GRPOTrainer so the REFERENCE model's logprob pass is chunked like the policy's.
+
+    `_get_per_token_logps` opens with `batch_size = batch_size or input_ids.size(0)`, and TRL 0.19.1
+    passes a size only at the policy call site. The two reference-model call sites pass nothing, so
+    the fallback runs the whole generation batch through in one forward and materialises
+    `generation_batch x (max_completion_length+1) x vocab` logits -- 3.48 GiB in fp32 at 12 x 513 x
+    151,936, requested as a single contiguous block right after generation has fragmented the heap.
+    That is the allocation the T4 died on, and `per_device_train_batch_size` does not reduce it.
+
+    Supplying the micro-batch as the default makes the reference pass chunk the same way, dropping
+    the peak to one chunk's worth (~0.3 GiB at micro_batch=1). It changes nothing about what is
+    computed: the pass runs under `no_grad`, the loop slices the batch dimension, the log-softmax is
+    taken per row, and `torch.cat` restores the original order. The policy call site keeps the size
+    it already passes, so only the reference pass is affected.
+    """
+    if micro_batch < 1:
+        raise ValueError(f"the logprob chunk must be at least 1, got {micro_batch}")
+
+    class ChunkedReferenceLogps(base):  # type: ignore[misc, valid-type]
+        def _get_per_token_logps(self, model, input_ids, attention_mask, logits_to_keep,  # noqa: ANN001
+                                 batch_size=None):
+            return super()._get_per_token_logps(model, input_ids, attention_mask, logits_to_keep,
+                                                batch_size or micro_batch)
+
+    return ChunkedReferenceLogps
+
+
 def latest_checkpoint(out_dir: str | Path) -> Path | None:
     """The highest-numbered `checkpoint-N` in a run directory, for resuming a killed session."""
     out_dir = Path(out_dir)
@@ -347,7 +375,8 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
                                **{f"probe_{k}": v for k, v in result["headline"].items()}})
             log.info("step %s probe: %s", state.global_step, result["headline"])
 
-    trainer = GRPOTrainer(model=policy, args=args, reward_funcs=[reward_fn],
+    trainer_cls = chunked_reference_logps(GRPOTrainer, int(tcfg["per_device_train_batch_size"]))
+    trainer = trainer_cls(model=policy, args=args, reward_funcs=[reward_fn],
                           train_dataset=_dataset(rows, tokenizer), peft_config=peft_config,
                           processing_class=tokenizer, callbacks=[ProgressLog()])
 
