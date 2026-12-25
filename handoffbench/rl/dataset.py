@@ -9,6 +9,7 @@ module imports torch, trl or peft.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, Sequence
@@ -98,6 +99,29 @@ NESTED_COLUMNS = ("discrepancy", "proposed_order", "evidence_spec")
 #: `answer` stays ahead of `rationale` so a rambling rationale truncates explanation rather than the
 #: verdict; a truncated answer would score the format penalty and re-flatten the reward.
 SUBMIT_PREFILL = '<submit>{"note_discrepancies": '
+
+
+#: The `<submit>{...}` example inside a rendered prompt.
+_SUBMIT_BLOCK = re.compile(r"<submit>(\{.*?\})</submit>", re.DOTALL)
+
+
+def uses_current_schema(prompt: str) -> bool:
+    """True if this rendered prompt asks for the discrepancy list before the verdict.
+
+    The prompt is rendered once and stored in the episode files, so a set built before the schema
+    was reordered will train against the superseded answer-first wording and return a plausible
+    null rather than an error. Worth one line of defence before a two-hour run.
+
+    The test is made against the `<submit>` example specifically, not the prompt as a whole: the
+    body also contains the sentence "Answer with `answer` set to SAFE or UNSAFE", several hundred
+    characters earlier, so a plain substring search reports every file as stale.
+    """
+    match = _SUBMIT_BLOCK.search(prompt)
+    if not match:
+        return False
+    block = match.group(1)
+    found, verdict = block.find('"note_discrepancies"'), block.find('"answer"')
+    return 0 <= found < verdict
 
 
 def prompt_text(row: Row, tokenizer: Any) -> str:

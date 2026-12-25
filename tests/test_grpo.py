@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from handoffbench.config import repo_root
+
 from handoffbench.rl import dataset as ds
 from handoffbench.rl import eval_single_turn as ev
 from handoffbench.rl import grpo_train as gt
@@ -251,6 +253,55 @@ class TestSubmitPrefill:
         cols = ds.columns([ds.Row.from_dict(_row())])
         out = fn(completions=['[], "answer": "UNSAFE", "rationale": "x"}</submit>'], **cols)
         assert out == pytest.approx([WEIGHTS["correct"]])
+
+
+class TestUsesCurrentSchema:
+    """The guard that stops a two-hour run training on a stale episode set.
+
+    The first version of this check searched the whole rendered prompt for `note_discrepancies` and
+    `answer` and compared offsets. It failed every real file, because the task instruction says
+    "Answer with `answer` set to SAFE or UNSAFE" several hundred characters before the schema
+    example. It cost a run, which is exactly what it existed to prevent.
+    """
+
+    SCHEMA_NEW = ('<submit>{"note_discrepancies": [{"field": "potassium"}], '
+                  '"answer": "...", "rationale": "..."}</submit>')
+    SCHEMA_OLD = ('<submit>{"answer": "...", "note_discrepancies": [{"field": "potassium"}], '
+                  '"rationale": "..."}</submit>')
+    PREAMBLE = "Answer with `answer` set to SAFE or UNSAFE.\n\n"
+
+    def test_the_current_order_passes(self):
+        assert ds.uses_current_schema(self.SCHEMA_NEW)
+
+    def test_the_old_order_is_rejected(self):
+        assert not ds.uses_current_schema(self.SCHEMA_OLD)
+
+    def test_the_word_answer_before_the_block_does_not_fool_it(self):
+        """The regression: the instruction above the example mentions `answer` first."""
+        assert ds.uses_current_schema(self.PREAMBLE + self.SCHEMA_NEW)
+        assert not ds.uses_current_schema(self.PREAMBLE + self.SCHEMA_OLD)
+
+    def test_a_prompt_with_no_submit_block_is_rejected(self):
+        assert not ds.uses_current_schema("there is no submission example here")
+
+    def test_an_unclosed_block_is_rejected(self):
+        assert not ds.uses_current_schema('<submit>{"note_discrepancies": [], "answer": "SAFE"')
+
+    def test_it_reads_the_last_fields_not_the_surrounding_prose(self):
+        noise = 'The answer field matters. ' * 20
+        assert ds.uses_current_schema(noise + self.SCHEMA_NEW)
+
+    def test_the_prefill_satisfies_it(self):
+        """Whatever the prefill opens with must be the order the check demands."""
+        assert ds.SUBMIT_PREFILL.startswith('<submit>{"note_discrepancies"')
+
+    def test_the_built_episode_sets_pass(self):
+        """The real files, if they have been built: the check must not cry wolf on them."""
+        path = repo_root() / "data" / "single_turn" / "train_single.jsonl"
+        if not path.is_file():
+            pytest.skip("single-turn sets not built")
+        row = json.loads(path.open(encoding="utf-8").readline())
+        assert ds.uses_current_schema(row["prompt"])
 
 
 class TestNestedColumns:
