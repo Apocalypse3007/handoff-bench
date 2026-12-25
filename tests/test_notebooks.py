@@ -96,6 +96,14 @@ class TestNotebookShape:
         assert "eval_grpo.json" in code, "no post-training evaluation"
         assert "train(" in code, "no training call"
 
+    def test_it_pins_one_gpu_before_importing_torch(self, path: Path) -> None:
+        """Trainer wraps the model in DataParallel when it sees two devices; CUDA reads this once."""
+        setup = next(s for s in _cells(path, "code") if "CUDA_VISIBLE_DEVICES" in s)
+        assert 'os.environ["CUDA_VISIBLE_DEVICES"] = "0"' in setup
+        first = _cells(path, "code")[0]
+        assert "CUDA_VISIBLE_DEVICES" in first, "must be set in the first code cell"
+        assert "import torch" not in first, "torch must not be imported before it is set"
+
     def test_it_reports_collapse_warnings(self, path: Path) -> None:
         assert 'summary["warnings"]' in _code(path)
 

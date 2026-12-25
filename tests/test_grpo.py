@@ -712,6 +712,37 @@ class TestLoadConfig:
         assert gt.effective_batch(train) == 2
 
 
+class TestRequireSingleGpu:
+    """Two visible GPUs makes Trainer use DataParallel, which is slower and crashes mid-run."""
+
+    class _Torch:
+        def __init__(self, count, available=True):
+            self.cuda = self
+            self._count, self._available = count, available
+
+        def is_available(self):
+            return self._available
+
+        def device_count(self):
+            return self._count
+
+    def test_one_gpu_is_fine(self):
+        gt.require_single_gpu(self._Torch(1))
+
+    def test_cpu_only_is_fine(self):
+        """The unit tests and the config path must not need a GPU at all."""
+        gt.require_single_gpu(self._Torch(0, available=False))
+
+    @pytest.mark.parametrize("count", [2, 4, 8])
+    def test_more_than_one_is_refused(self, count):
+        with pytest.raises(RuntimeError, match="CUDA_VISIBLE_DEVICES=0"):
+            gt.require_single_gpu(self._Torch(count))
+
+    def test_the_message_says_how_many_it_saw(self):
+        with pytest.raises(RuntimeError, match="2 GPUs are visible"):
+            gt.require_single_gpu(self._Torch(2))
+
+
 class TestCheckpoints:
     def test_the_latest_checkpoint_is_found_by_step_not_by_name(self, tmp_path):
         for step in (50, 100, 250):

@@ -102,6 +102,28 @@ def effective_batch(train: dict[str, Any]) -> int:
     return generation_batch(train) // int(train["num_generations"])
 
 
+def require_single_gpu(torch: Any) -> None:
+    """Refuse to train with more than one visible GPU.
+
+    The model is pinned to cuda:0 by `device_map={"": 0}`, but `Trainer` looks at how many devices
+    are VISIBLE, and silently wraps the model in `nn.DataParallel` when that is more than one. On
+    Kaggle's "GPU T4 x2" that combination ran at 82 s a step instead of 26, and died at step 21 with
+    `CUDA error: an illegal memory access was encountered` inside the policy logprob pass. Neither
+    symptom names its cause, and the run had already spent half an hour by then.
+
+    Set `CUDA_VISIBLE_DEVICES=0` before anything imports torch. It must come first: the variable is
+    read when the CUDA context is created, so setting it after a `torch.cuda.is_available()` call
+    has no effect.
+    """
+    count = torch.cuda.device_count() if torch.cuda.is_available() else 0
+    if count > 1:
+        raise RuntimeError(
+            f"{count} GPUs are visible, and Trainer will wrap the model in DataParallel, which is "
+            "slower and crashes with an illegal memory access. Set CUDA_VISIBLE_DEVICES=0 before "
+            "importing torch, then restart the session."
+        )
+
+
 def latest_checkpoint(out_dir: str | Path) -> Path | None:
     """The highest-numbered `checkpoint-N` in a run directory, for resuming a killed session."""
     out_dir = Path(out_dir)
@@ -223,6 +245,8 @@ def train(train_file: str | Path, out_dir: str | Path, *, probe_file: str | Path
     from peft import LoraConfig
     from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
     from trl import GRPOConfig, GRPOTrainer
+
+    require_single_gpu(torch)
 
     cfg = load_config(config, overrides=overrides)
     tcfg, ecfg = cfg["train"], cfg["eval"]
