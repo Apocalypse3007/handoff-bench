@@ -3,10 +3,11 @@ PY := $(firstword $(wildcard .venv/Scripts/python.exe .venv/bin/python) python)
 HB := $(PY) -m handoffbench.cli
 
 MODEL ?= local-qwen8b
+KAGGLE_USER ?= ananysingh3007
 RUN   ?= runs/test-$(MODEL)-asis
 
 .PHONY: install install-rl download data episodes single-turn eval-dev eval-local eval-api \
-        baselines report grpo-debug grpo-eval test
+        baselines report grpo-debug grpo-dataset grpo-push grpo-pull grpo-eval test
 
 install:
 	uv pip install --python $(PY) -e ".[dev]"
@@ -49,8 +50,24 @@ report:
 grpo-debug:
 	$(HB) grpo train --debug --out runs/grpo-debug --limit 60
 
-# Training runs in notebooks/colab/grpo.ipynb. The episode sets are copied to Google Drive by hand
-# (MyDrive/handoffbench/episodes/) and the results copied back into runs/grpo before grpo-eval.
+# Kaggle is the primary runner: a published 30 h/week quota you can actually see, where Colab's free
+# cap is undocumented and cut us off mid-project. The Colab launcher stays as the no-phone-number
+# fallback. `python -m kaggle`, not the kaggle.exe shim: uv hardcodes an absolute path into the shim,
+# so it breaks whenever the repo folder is renamed.
+
+# Stage and publish a new version of the private episode Dataset. Re-run after ANY prompt change:
+# the rendered prompt is baked into the JSONL, so a stale Dataset trains on the old schema silently.
+grpo-dataset:
+	cp data/single_turn/train_single.jsonl data/single_turn/probe_single.jsonl \
+	   data/single_turn/test_single.jsonl kaggle_upload/episodes/
+	$(PY) -m kaggle datasets version -p kaggle_upload/episodes -m "episodes" --dir-mode skip
+
+grpo-push:
+	$(PY) -m kaggle kernels push -p notebooks/kaggle
+
+grpo-pull:
+	$(PY) -m kaggle kernels output $(KAGGLE_USER)/handoffbench-grpo -p runs/grpo
+
 grpo-eval:
 	$(HB) grpo report --result base=runs/grpo/eval_base.json --result grpo=runs/grpo/eval_grpo.json
 

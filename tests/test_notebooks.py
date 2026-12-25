@@ -14,8 +14,9 @@ import pytest
 
 from handoffbench.config import repo_root
 
+KAGGLE = repo_root() / "notebooks" / "kaggle" / "grpo.ipynb"
 COLAB = repo_root() / "notebooks" / "colab" / "grpo.ipynb"
-NOTEBOOKS = (COLAB,)
+NOTEBOOKS = (KAGGLE, COLAB)
 
 REPO_URL = "https://github.com/Apocalypse3007/handoff-bench.git"
 EPISODE_SETS = ("train_single", "probe_single", "test_single")
@@ -38,11 +39,15 @@ def _text(path: Path) -> str:
     return "\n".join(_cells(path, "code") + _cells(path, "markdown"))
 
 
-def test_colab_is_the_only_launcher() -> None:
-    """One launcher, so there is no second notebook quietly drifting out of step with the config."""
+def test_these_are_the_only_launchers() -> None:
+    """Two runners, no more: Kaggle for its published quota, Colab when a phone number is a problem.
+
+    Both read the same config and the same package, so neither can drift from the experiment; a
+    third notebook appearing here almost certainly would.
+    """
     found = sorted(p.relative_to(repo_root()).as_posix()
                    for p in (repo_root() / "notebooks").rglob("*.ipynb"))
-    assert found == ["notebooks/colab/grpo.ipynb"]
+    assert found == ["notebooks/colab/grpo.ipynb", "notebooks/kaggle/grpo.ipynb"]
 
 
 @pytest.mark.parametrize("path", NOTEBOOKS, ids=lambda p: p.parent.name)
@@ -98,6 +103,23 @@ class TestNotebookShape:
         text = _text(path)
         assert "MIMIC-IV" in text and "eICU" in text
         assert "Open Database License" in text
+
+
+class TestKaggleNotebook:
+    def test_it_reads_the_attached_dataset(self) -> None:
+        assert "/kaggle/input/handoffbench-episodes" in _code(KAGGLE)
+
+    def test_it_writes_into_the_working_directory(self) -> None:
+        assert "/kaggle/working" in _code(KAGGLE)
+
+    def test_it_tells_the_reader_to_commit_rather_than_run_interactively(self) -> None:
+        assert "Save & Run All" in _text(KAGGLE)
+
+    def test_the_metadata_asks_for_a_gpu_and_internet(self) -> None:
+        meta = json.loads((KAGGLE.parent / "kernel-metadata.json").read_text(encoding="utf-8"))
+        assert meta["enable_gpu"] is True
+        assert meta["enable_internet"] is True
+        assert meta["dataset_sources"], "the episode dataset must be attached"
 
 
 class TestColabNotebook:
