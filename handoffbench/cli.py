@@ -516,6 +516,62 @@ def report_build(
     typer.echo(f"\nwritten to {directory}")
 
 
+@app.command("figures")
+def figures_build(
+    run: list[str] = typer.Option([], "--run", help="name=path, repeatable; path is a run directory."),
+    split: str = typer.Option("test", "--split", help="Which split the runs answer."),
+    grpo: str = typer.Option("runs/grpo/grpo", "--grpo",
+                             help="Finished GRPO run directory; figure 7 is skipped if absent."),
+    baselines: str = typer.Option("runs/baselines-test.json", "--baselines",
+                                  help="Scripted-policy results, drawn as reference points."),
+    seed: int = typer.Option(0, "--seed", help="Bootstrap seed."),
+    resamples: int = typer.Option(2000, "--resamples", help="Bootstrap resamples."),
+    out: str = typer.Option("figures", "--out", help="Where to write the PNGs."),
+) -> None:
+    """Draw the §18.1 figures from finished runs. Every number carries its bootstrap interval."""
+    import json
+    from pathlib import Path as _Path
+
+    from handoffbench.config import resolve
+    from handoffbench.eval.report import build_report, score_run
+    from handoffbench.eval.runner import load_episodes
+    from handoffbench.viz.figures import build_figures
+
+    _setup_logging()
+    runs: dict[str, str] = {}
+    for item in run:
+        if "=" not in item:
+            typer.echo(f"--run expects name=path, got {item!r}", err=True)
+            raise typer.Exit(1)
+        name, path = item.split("=", 1)
+        runs[name] = path
+    if not runs:
+        typer.echo("give at least one --run name=path", err=True)
+        raise typer.Exit(1)
+    for name, path in runs.items():
+        if not _Path(path).exists():
+            typer.echo(f"{name}: {path} does not exist", err=True)
+            raise typer.Exit(1)
+
+    report = build_report(runs, split=split, seed=seed, n_resamples=resamples)
+    episodes = {e.episode_id: e for e in load_episodes(split)}
+    scores = {name: score_run(path, episodes) for name, path in runs.items()}
+
+    baseline_payload: dict[str, object] = {}
+    baseline_path = resolve(baselines)
+    if baseline_path.is_file():
+        baseline_payload = json.loads(baseline_path.read_text(encoding="utf-8"))
+    else:
+        typer.echo(f"no baselines at {baseline_path}; figure 5 loses its reference points", err=True)
+
+    grpo_dir = resolve(grpo) if grpo else None
+    written = build_figures(report, scores, out_dir=resolve(out), baselines=baseline_payload,
+                            grpo_dir=grpo_dir, seed=seed, n_resamples=resamples)
+    for path in written:
+        typer.echo(str(path))
+    typer.echo(f"\n{len(written)} figure(s) written to {resolve(out)}")
+
+
 @grpo_app.command("train")
 def grpo_train_cmd(
     train_file: str = typer.Option("data/single_turn/train_single.jsonl", "--train"),

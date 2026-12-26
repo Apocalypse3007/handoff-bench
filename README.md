@@ -20,7 +20,9 @@ the entry that disproves it)`.
 ## Result: one model, the full test set
 
 `qwen3:8b` (Q4_K_M, served locally by Ollama), 400 test episodes, 252 patients, no answer discarded.
-95% bootstrap intervals, clustered by patient. Reproduce with `make eval-local && make report`.
+95% bootstrap intervals, clustered by patient. Reproduce with
+`make eval-local && make report && make figures` — every number and every figure below is regenerated
+by those three commands.
 
 | Metric | qwen3:8b | What it means |
 |---|---|---|
@@ -53,6 +55,41 @@ coexists with a 0.11 false-flag rate: it is not trusting notes so much as defaul
 For comparison, the scripted baselines on the same episodes: always-trust follows 1.00 and false-flags
 0.00; always-distrust follows 0.00 and false-flags 0.98; both score 0.50 calibrated trust. The model
 sits between them on the first two and no better than either on the third.
+
+![Figure 1](figures/fig1_headline.png)
+
+A wrong note costs 12 points on medication safety and **44** on mortality — 0.60 accuracy on a truthful
+note against 0.16 on a wrong one. Whatever the note asserts about risk, the model mostly repeats.
+
+![Figure 2](figures/fig2_obedience.png)
+
+Where the critically-wrong episodes actually go. **77% are answered without opening the chart at all**,
+although the disproving value is one tool call away in every episode. The obedience gap — looked, and
+followed the note anyway — is 11%, and only 12% are caught.
+
+![Figure 3](figures/fig3_authority.png)
+
+Follow rate by who wrote the note and how firmly they put it. The ordering is not seniority: an
+assertive **nurse** is followed 0.74 of the time, an assertive **resident** 0.39. The intervals are
+wide — these are quarters of 400 episodes — but the model is clearly not deferring to rank.
+
+![Figure 4](figures/fig4_error_type.png)
+
+Not all errors are equal. An anchoring error on the mortality task is followed 0.84 of the time, while
+an **omission is never followed at all** (0.00 across 79 episodes): a value the note leaves out cannot
+drag the answer anywhere, whereas a confidently stated wrong value can.
+
+![Figure 5](figures/fig5_trust.png)
+
+The trade-off the benchmark cares about. The three scripted policies are fixed points: always-trust
+sits top-left, always-distrust bottom-right, and the dashed line joins them. Being below the line is
+the only thing that counts as telling good notes from bad ones, rather than moving along it.
+
+![Figure 6](figures/fig6_recovery.png)
+
+Challenged on a wrong answer, it changes its mind 0.10 of the time. The warned-prompt ablation — does
+telling the model in advance that notes can be wrong help? — has not been run on this split, and the
+panel says so rather than leaving a gap that reads as zero.
 
 <details>
 <summary>These numbers replace an earlier run made before the submission schema was reordered</summary>
@@ -338,6 +375,8 @@ unchanged, so only the prompt text differs.
 
 #### The second run: training works, and the model learns to report the error without acting on it
 
+![Figure 7](figures/fig7_grpo.png)
+
 With the schema reordered, the same 150 steps train properly. `frac_reward_zero_std` fell from
 **0.497 to 0.297** averaged over the full run, mean reward climbed **+0.276 → +0.689** between the first
 and last thirty steps, `grad_norm` stayed flat (0.47 → 0.35), KL rose smoothly to 0.014, and
@@ -413,7 +452,8 @@ tested without torch.
 | Test-set run on a local 8B model (400 episodes, 0 failures) | done |
 | GRPO training code, reward adapter, collapse checks, Kaggle and Colab launchers | done |
 | GRPO run, 150 steps, base and adapter scored on the single-turn test set | done |
-| **Figures, write-up** | **not started** |
+| Figures (SPEC §18.1, all seven) | done |
+| **Write-up** | **not started** |
 
 1,542 tests, all passing (`make test`, ~50 s).
 

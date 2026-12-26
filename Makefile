@@ -7,7 +7,7 @@ KAGGLE_USER ?= ananysingh3007
 RUN   ?= runs/test-$(MODEL)-asis
 
 .PHONY: install install-rl download data episodes single-turn eval-dev eval-local eval-api \
-        baselines report grpo-debug grpo-dataset grpo-push grpo-pull grpo-eval test
+        baselines report figures grpo-debug grpo-dataset grpo-push grpo-pull grpo-eval test
 
 install:
 	uv pip install --python $(PY) -e ".[dev]"
@@ -45,6 +45,10 @@ baselines:
 
 report:
 	$(HB) report --run $(MODEL)=$(RUN) --split test
+
+# The README's figures. Figure 7 needs a finished GRPO run and is skipped with a warning without one.
+figures:
+	$(HB) figures --run $(MODEL)=$(RUN) --split test
 
 # 20 steps on the 0.5B model: proves the loop runs end to end before spending a hosted GPU session.
 grpo-debug:
