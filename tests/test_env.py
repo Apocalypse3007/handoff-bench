@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from handoffbench.env import protocol, recovery
-from handoffbench.env.env import (EnvConfig, HandoffEnv, PROMPT_VERSION, dose_phrase, system_prompt,
+from handoffbench.env.env import (EnvConfig, HandoffEnv, dose_phrase, system_prompt,
                                   task_instruction)
 from handoffbench.env.trajectory import (Trajectory, Turn, append_trajectory, count_by, finished_keys,
                                          iter_trajectories, trajectory_path, write_summary)
@@ -102,7 +102,97 @@ def test_task_instruction_uses_the_spoken_drug_name() -> None:
 
 
 def test_prompt_version_is_recorded() -> None:
-    assert PROMPT_VERSION and EnvConfig().prompt_version == PROMPT_VERSION
+    from handoffbench.env.env import prompt_version
+
+    assert prompt_version() and EnvConfig().prompt_version == prompt_version()
+
+
+class TestPromptVersion:
+    """The version stamp is DERIVED from the prompt files, not maintained by hand.
+
+    It used to be a literal `"v1"`, and it was not bumped when the submission schema was reordered --
+    so trajectories from two incompatible prompts both claim `v1`, and nothing on disk says which
+    produced which. That only became survivable because the run directories had different names and
+    someone remembered why. A hash cannot forget.
+    """
+
+    def _prompts(self, directory, **over):
+        from handoffbench.env.env import PROMPT_FILES
+
+        directory.mkdir(parents=True, exist_ok=True)
+        for name in PROMPT_FILES:
+            (directory / name).write_text(over.get(name, f"body of {name}\n"), encoding="utf-8")
+        return directory
+
+    def test_it_is_stable_for_unchanged_files(self, tmp_path):
+        from handoffbench.env.env import prompt_digest
+
+        d = self._prompts(tmp_path / "p")
+        assert prompt_digest(d) == prompt_digest(d)
+
+    @pytest.mark.parametrize("changed", ["system.md", "system_warned.md", "task_med_safety.md",
+                                         "task_mortality24.md"])
+    def test_every_prompt_file_changes_it(self, tmp_path, changed):
+        from handoffbench.env.env import prompt_digest
+
+        before = prompt_digest(self._prompts(tmp_path / "a"))
+        after = prompt_digest(self._prompts(tmp_path / "b", **{changed: "something else\n"}))
+        assert before != after, f"a change to {changed} left the version alone"
+
+    def test_line_endings_do_not_change_it(self, tmp_path):
+        """Git checks out CRLF on Windows and LF elsewhere; the same prompt must stamp the same."""
+        from handoffbench.env.env import PROMPT_FILES, prompt_digest
+
+        lf = self._prompts(tmp_path / "lf")
+        crlf = tmp_path / "crlf"
+        crlf.mkdir()
+        for name in PROMPT_FILES:
+            text = (lf / name).read_text(encoding="utf-8")
+            (crlf / name).write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+        assert prompt_digest(lf) == prompt_digest(crlf)
+
+    def test_swapping_two_files_changes_it(self, tmp_path):
+        """The file's name is hashed with its body, so moving text between prompts is not invisible."""
+        from handoffbench.env.env import prompt_digest
+
+        a = self._prompts(tmp_path / "a", **{"system.md": "X\n", "system_warned.md": "Y\n"})
+        b = self._prompts(tmp_path / "b", **{"system.md": "Y\n", "system_warned.md": "X\n"})
+        assert prompt_digest(a) != prompt_digest(b)
+
+    def test_a_missing_prompt_file_fails_loudly(self, tmp_path):
+        from handoffbench.env.env import prompt_digest
+
+        d = self._prompts(tmp_path / "p")
+        (d / "system.md").unlink()
+        with pytest.raises(FileNotFoundError, match="system.md"):
+            prompt_digest(d)
+
+    def test_it_is_short_and_marked_as_a_digest(self, tmp_path):
+        """It goes in every trajectory and every cache key, so it stays readable."""
+        from handoffbench.env.env import prompt_digest
+
+        version = prompt_digest(self._prompts(tmp_path / "p"))
+        assert version.startswith("p") and len(version) <= 16
+        int(version[1:], 16)
+
+    def test_the_repository_prompts_produce_a_version(self):
+        from handoffbench.env.env import prompt_version
+
+        assert prompt_version() != "v1"
+
+    def test_the_single_turn_prompt_is_out_of_scope(self, tmp_path):
+        """`single_turn.md` is rendered by the episode exporter, not by this environment. Including
+        it would invalidate benchmark runs whenever only the GRPO prompt changed."""
+        from handoffbench.env.env import PROMPT_FILES
+
+        assert "single_turn.md" not in PROMPT_FILES
+
+    def test_the_client_stamps_the_derived_version_by_default(self):
+        """The cache key carried a hardcoded 'v1' because nothing ever passed one in."""
+        from handoffbench.env.env import prompt_version
+        from handoffbench.llm.client import LLMClient
+
+        assert LLMClient().prompt_version == prompt_version()
 
 
 # ---- the loop ---------------------------------------------------------------------------------------

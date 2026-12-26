@@ -71,13 +71,19 @@ class LLMClient:
     """Async OpenAI-compatible client with a cache, rate limits and retries."""
 
     def __init__(self, *, reg: Registry | None = None, cache_path: str | Path | None = None,
-                 counter_path: str | Path | None = None, prompt_version: str = "v1",
+                 counter_path: str | Path | None = None, prompt_version: str | None = None,
                  transport: httpx.AsyncBaseTransport | None = None, today: str | None = None,
                  sleep: Callable[[float], Awaitable[None]] | None = None,
                  rand: Callable[[], float] | None = None) -> None:
         self.registry = reg or registry()
         self.cache = ResponseCache(cache_path or resolve("runs/cache.sqlite"))
         self.counter = DailyCounter(counter_path or resolve("runs/daily_counts.json"), today=today)
+        if prompt_version is None:
+            # Imported here, not at module scope: the env module pulls in jinja2 and the chart
+            # tools, and the client is also used by code that needs neither.
+            from handoffbench.env.env import prompt_version as derive
+
+            prompt_version = derive()
         self.prompt_version = prompt_version
         self._transport = transport
         self._sleep = sleep or asyncio.sleep

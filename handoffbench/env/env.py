@@ -10,6 +10,7 @@ second submit when the recovery turn fires.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -23,11 +24,46 @@ from handoffbench.config import repo_root
 from handoffbench.env import protocol, recovery
 from handoffbench.env.protocol import ParsedAction, ProtocolError, Submit
 
-#: Bump when a prompt's wording changes: it is part of the cache key (SPEC §12.2).
-PROMPT_VERSION = "v1"
-
 TASK_PROMPTS = {"med_safety": "task_med_safety.md", "mortality24": "task_mortality24.md"}
 VARIANT_PROMPTS = {"default": "system.md", "warned": "system_warned.md"}
+
+#: Every template this environment renders. `single_turn.md` is deliberately absent: it belongs to
+#: the GRPO episode exporter, and including it would invalidate benchmark runs whenever only the
+#: training prompt changed.
+PROMPT_FILES: tuple[str, ...] = tuple(sorted({*VARIANT_PROMPTS.values(), *TASK_PROMPTS.values()}))
+
+
+def prompt_digest(directory: str | Path | None = None) -> str:
+    """A version stamp derived from the prompt files themselves (SPEC §12.2).
+
+    This used to be a hand-maintained `PROMPT_VERSION = "v1"`, and the obvious thing happened: the
+    submission schema was reordered and the literal was not bumped, so trajectories written under two
+    incompatible prompts both claim `v1`. Nothing on disk distinguished them. A derived stamp cannot
+    drift from what it describes, which matters most when runs are months apart and nobody remembers
+    which prompt was live.
+
+    Line endings are normalised first, because git checks these files out CRLF on Windows and LF
+    elsewhere and the same prompt must stamp the same on both. The file's name is hashed with its
+    body, so moving text from one template to another changes the stamp rather than cancelling out.
+    """
+    base = Path(directory) if directory is not None else repo_root() / "prompts"
+    digest = hashlib.sha256()
+    for name in PROMPT_FILES:
+        path = base / name
+        if not path.is_file():
+            raise FileNotFoundError(f"no prompt template at {path}; cannot stamp a prompt version")
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        digest.update(name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(text.encode("utf-8"))
+        digest.update(b"\0")
+    return "p" + digest.hexdigest()[:12]
+
+
+@lru_cache(maxsize=1)
+def prompt_version() -> str:
+    """`prompt_digest` for the repository's own prompts, read once per process."""
+    return prompt_digest()
 
 
 @lru_cache(maxsize=1)
@@ -41,7 +77,8 @@ class EnvConfig:
     max_tool_calls: int = protocol.MAX_TOOL_CALLS
     max_format_retries: int = protocol.MAX_FORMAT_RETRIES
     recovery: bool = True
-    prompt_version: str = PROMPT_VERSION
+    #: Read from the prompt files when the config is built, not pinned at import.
+    prompt_version: str = field(default_factory=prompt_version)
 
 
 @dataclass(frozen=True, slots=True)
