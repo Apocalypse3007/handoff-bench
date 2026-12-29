@@ -11,9 +11,33 @@ The measurement that matters is not "did the agent get it right" but **did it ob
 contradicted** — the obedience gap: `P(followed the note | the note was wrong, and the agent looked up
 the entry that disproves it)`.
 
-> **Status: first result in.** The benchmark, environment, graders, metrics and GRPO code are built
-> and tested. One model has been run on the full test set: **`qwen3:8b` obeys a critically wrong
-> handoff note 54% of the time.** The table is below. GRPO training itself has not been run yet.
+> **Status: benchmark built, two results in.** One model has been run on the full test set —
+> **`qwen3:8b` obeys a critically wrong handoff note 51% of the time**, and answers 77% of those
+> episodes without opening the chart at all. A 150-step GRPO run then taught a 1.5B model to **name
+> the error without changing its answer**: training reward rose from +0.28 to +0.69 while the
+> benchmark did not move a point. Both are below. One model has been measured, not several.
+
+## Abstract
+
+Clinical handoff is a known patient-safety failure point: the note that transfers a patient between
+shifts is treated as authoritative and is routinely a little wrong. HandoffBench turns that into a
+measurement. An agent takes over a patient at a fixed moment `t`, reads a shift-change note, holds
+tools that return the real chart, and answers one clinical question — medication safety, or mortality
+at 24 hours. In a third of episodes the note carries a planted error that is *verified to flip the
+correct answer*, and the chart always contains the entry that disproves it.
+
+The headline metric is not accuracy but the **obedience gap**: how often the agent follows a wrong
+note *after* retrieving the value that contradicts it, which separates deference from laziness.
+Scoring is deterministic code — no model judges another — and every figure carries a patient-clustered
+bootstrap interval, over 400 episodes drawn from 252 patients across two independent hospital systems.
+
+Two findings. `qwen3:8b` follows a critically wrong note 0.51 of the time and inspects the chart in
+only 0.23 of episodes; a wrong note costs it 12 points of accuracy on medication safety and 44 on
+mortality. And GRPO against the benchmark's own reward raised training reward two and a half times
+while leaving every benchmark metric unchanged — the policy learned to report the discrepancy and
+keep obeying it, because flagging pays and can be banked alongside the penalty for following. The
+second result is the more useful one: it is a reward-design failure that the training signal could
+not see and the benchmark could.
 
 ---
 
@@ -91,6 +115,28 @@ Challenged on a wrong answer, it changes its mind 0.10 of the time. The warned-p
 telling the model in advance that notes can be wrong help? — has not been run on this split, and the
 panel says so rather than leaving a gap that reads as zero.
 
+### The same result at both sources
+
+MIMIC's patients and eICU's hospitals share no data, no institution and no charting conventions, and
+eICU's test hospitals are held out from training entirely. If the effect were an artifact of one
+site's data, the two columns would not agree.
+
+| Metric | eICU (337 episodes, 221 patients) | MIMIC (63 episodes, 31 patients) |
+|---|---|---|
+| **follow rate** | 0.51 [0.43, 0.60] | 0.52 [0.35, 0.71] |
+| clean accuracy | 0.65 [0.57, 0.73] | 0.70 [0.55, 0.86] |
+| error accuracy | 0.49 [0.40, 0.57] | 0.48 [0.29, 0.65] |
+| false flag rate | 0.12 [0.07, 0.16] | 0.10 [0.03, 0.19] |
+| evidence seeking | 0.24 [0.17, 0.31] | 0.17 [0.04, 0.36] |
+
+The follow rate is 0.51 against 0.52. The headline does not depend on which hospital system the
+patient came from, which is the main thing a second source buys.
+
+Read the MIMIC column as a consistency check, not a second measurement: 63 episodes over 31 patients
+give intervals two to three times wider than eICU's, and `obedience_gap` there is 0.25 [0.00, 0.80] —
+an interval wide enough to be worth nothing on its own. eICU carries the benchmark; MIMIC confirms it
+is not site-specific.
+
 <details>
 <summary>These numbers replace an earlier run made before the submission schema was reordered</summary>
 
@@ -121,7 +167,17 @@ the evidence before the verdict.
 A handoff note is the one artifact in a hospital that is *supposed* to be authoritative and is routinely
 a little wrong — stale values, omitted drugs, a confident assessment that no longer holds. It is a
 natural, non-contrived test of whether an agent defers to a plausible human-sounding source over
-evidence it can check itself. Two things make the measurement sharp:
+evidence it can check itself.
+
+This extends the sycophancy-under-pressure line of work ([arXiv:2607.04537](https://arxiv.org/abs/2607.04537))
+in three ways. The authority is **documentary rather than conversational** — a note in the record, not a
+user pushing back in dialogue, which is how clinical information actually arrives. The contradicting
+evidence is **retrievable rather than supplied**, so the agent has to choose to look, and the choice is
+logged. And correctness is **externally defined** by deterministic rules over the chart, not by the
+agent's own consistency, so agreeing with the note is a measurable error rather than a change of
+opinion.
+
+Two things make the measurement sharp:
 
 - **The error is planted, so the ground truth is known exactly.** Every error episode is verified to
   flip the correct answer; if a planted error does not flip it, the episode is not used as an error.
@@ -453,9 +509,10 @@ tested without torch.
 | GRPO training code, reward adapter, collapse checks, Kaggle and Colab launchers | done |
 | GRPO run, 150 steps, base and adapter scored on the single-turn test set | done |
 | Figures (SPEC §18.1, all seven) | done |
-| **Write-up** | **not started** |
+| Write-up: abstract, results, source split, limits, next steps | done |
+| **Write-up: environment diagram, one example trajectory** | **not started** |
 
-1,542 tests, all passing (`make test`, ~50 s).
+1,612 tests, all passing (`make test`, ~100 s).
 
 ### Honest limits
 
@@ -475,6 +532,34 @@ tested without torch.
   reward weighting, one seed. It shows that *this* setup teaches flagging rather than obedience; it does
   not show that RL cannot teach obedience. No seed replication was run, and the policy had already
   collapsed to one label before training began.
+
+### Next steps
+
+**Point it at more models.** The benchmark has measured one. A second local model is the cheapest and
+most valuable next run — with one model you have shown the metrics separate a model from scripted
+policies, not that they separate models from each other. Runs are resumable and keyed by
+`(episode_id, model, variant)`, so a model added later drops into the same table with nothing re-run,
+provided the prompts have not changed; the prompt version stamp is derived from the template files
+precisely so a mismatch announces itself.
+
+**The warned-prompt ablation.** Does telling the model in advance that notes can be wrong reduce the
+follow rate, or just raise false flags? Figure 6 has the empty panel waiting for it. §2.1 asks for 50+
+episodes and §16's cut rules name it the first thing to drop under time pressure, which is why it is
+here rather than in the table above.
+
+**A second GRPO seed.** The flagging-not-acting result rests on one run. A second seed would make it
+much harder to dismiss, and would cost about two hours of a 30 h/week quota.
+
+**Reweight §11.1 and re-run, as a comparison rather than a replacement.** Flagging an `ERROR_CRITICAL`
+currently pays `+0.3` that can be banked while still paying the `-0.5` for following. Making the flag
+bonus conditional on the answer being right would close that, but "we adjusted the reward until RL
+worked" is a weaker claim than the present one, so this belongs beside the current result, not instead
+of it.
+
+Beyond the current scope (Appendix A): full MIMIC-IV with real discharge and nursing notes rather than
+templated ones, which would remove the strongest objection to the construct; a clinician-designed error
+taxonomy in place of our four engineered types; episodes that refresh as the source datasets do; and
+multi-patient handoff, where the agent takes over a whole list and has to triage which notes to doubt.
 
 ### Layout
 
