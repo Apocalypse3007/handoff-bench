@@ -26,3 +26,5 @@ __pycache__/
 kaggle.json
 credentials.json
 access_token
+# scratch files that live in the repo root but are not part of it
+/1.py
